@@ -161,7 +161,7 @@ Full role-permission and sidebar mapping: [docs/RBAC.md](docs/RBAC.md). Deep Q&A
 ### 1. Prerequisites
 
 - Python `3.11+` (`3.13` recommended) and `pip`
-- Node.js `20+` and `npm`
+- Node.js `22+` (`24` or `26` supported) and `npm`
 
 ### 2. Clone & Install Dependencies
 
