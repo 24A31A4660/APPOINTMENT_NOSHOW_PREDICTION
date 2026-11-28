@@ -1,0 +1,54 @@
+# APPOINTMENT_NOSHOW_PREDICTION — .gitignore
+
+# Data (do not commit raw patient data or Kaggle CSV)
+data/raw/
+data/processed/
+data/*.db
+data/*.sqlite*
+*.db
+*.sqlite
+*.sqlite3
+
+# Model artifacts (large; reproducible via ml.train)
+models/artifacts/*.joblib
+models/artifacts/*.pkl
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+dist/
+build/
+*.egg
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Environment (never commit real .env files)
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Ad-hoc plots / scratch outputs / training logs
+reports/screenshots/*.png
+catboost_info/
