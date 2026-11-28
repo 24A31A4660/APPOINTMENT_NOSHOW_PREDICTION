@@ -1,0 +1,23 @@
+/* Custom Cursor — SVG fallback + smooth animated CustomCursor layer */
+
+* {
+  cursor: url('/cursors/arrow.svg') 0 0, auto;
+}
+
+button, [role="button"], a, [tabindex]:not([tabindex="-1"]),
+select, .clickable, label[for] {
+  cursor: url('/cursors/hand.svg') 8 0, pointer;
+}
+
+input, textarea, [contenteditable] {
+  cursor: text;
+}
+
+.resize-ew { cursor: ew-resize; }
+.resize-ns { cursor: ns-resize; }
+
+/* When CustomCursor is mounted on fine-pointer non-reduced-motion desktop, hide OS cursor everywhere */
+body.custom-cursor-active,
+body.custom-cursor-active * {
+  cursor: none !important;
+}

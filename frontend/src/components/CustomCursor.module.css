@@ -1,0 +1,188 @@
+/* CustomCursor — Clean crisp arrow/hand morphing pointer + subtle motion trail */
+
+.layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 99999;
+  overflow: hidden;
+}
+
+.rippleHost {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Soft motion trail droplets — completely invisible when cursor rests */
+.trailDot {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  margin-left: -1px;
+  margin-top: -1px;
+  border-radius: 999px;
+  background: radial-gradient(circle, rgba(37, 152, 208, 0.7) 0%, rgba(168, 244, 245, 0.35) 100%);
+  opacity: 0;
+  will-change: transform, opacity;
+  pointer-events: none;
+}
+
+/* Zero-lag cursor root */
+.lead {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 100ms ease;
+}
+
+.lead[data-visible='true'] {
+  opacity: 1;
+}
+
+.leadTilt {
+  position: relative;
+  transform-origin: 5px 3px;
+  will-change: transform;
+}
+
+/* ── Classic Arrow State ─────────────────────────────────────────────── */
+.arrowSvg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  transform: translate(-5px, -3px) scale(1);
+  transform-origin: 5px 3px;
+  filter: drop-shadow(0 2px 5px rgba(10, 40, 65, 0.25));
+  will-change: transform, opacity;
+  transition:
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease;
+}
+
+.arrowPath {
+  fill: #15231d;
+  stroke: #ffffff;
+  transition: fill 150ms ease, opacity 150ms ease;
+}
+
+.lead[data-mode='pointer'] .arrowSvg {
+  opacity: 0;
+  transform: translate(-5px, -3px) scale(0.72);
+}
+
+.lead[data-mode='text'] .arrowSvg {
+  opacity: 0;
+  transform: translate(-5px, -3px) scale(0.65);
+}
+
+.lead[data-mode='disabled'] .arrowSvg {
+  opacity: 0.5;
+}
+
+.lead[data-mode='disabled'] .arrowPath {
+  fill: #6b7772;
+}
+
+.lead[data-pressed='true'] .arrowSvg {
+  transform: translate(-5px, -3px) scale(0.84);
+}
+
+/* ── Hand Pointer State ──────────────────────────────────────────────── */
+.handSvg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  opacity: 0;
+  transform: translate(-10px, -2px) scale(0.76);
+  transform-origin: 10px 2px;
+  filter: drop-shadow(0 3px 8px rgba(37, 152, 208, 0.32));
+  will-change: transform, opacity;
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 130ms ease;
+}
+
+.handPath {
+  fill: #ffffff;
+  stroke: #0a4f7e;
+  transition: fill 150ms ease, stroke 150ms ease;
+}
+
+.lead[data-mode='pointer'] .handSvg {
+  opacity: 1;
+  transform: translate(-10px, -2px) scale(1);
+}
+
+.lead[data-mode='pointer'][data-pressed='true'] .handSvg {
+  transform: translate(-10px, -2px) scale(0.86);
+}
+
+.lead[data-mode='pointer'][data-pressed='true'] .handPath {
+  fill: #e8f8ff;
+  stroke: #2598d0;
+}
+
+/* ── Text I-Beam State ───────────────────────────────────────────────── */
+.caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 19px;
+  border-radius: 2px;
+  background: #2598d0;
+  box-shadow: 0 0 6px rgba(37, 152, 208, 0.45);
+  transform: translate(-50%, -50%) scaleY(0.5);
+  opacity: 0;
+  will-change: transform, opacity;
+  transition:
+    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 120ms ease;
+}
+
+.lead[data-mode='text'] .caret {
+  opacity: 1;
+  transform: translate(-50%, -50%) scaleY(1);
+}
+
+/* ── Crisp Click Feedback Burst ──────────────────────────────────────── */
+.ripple {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(37, 152, 208, 0.75);
+  background: radial-gradient(circle, rgba(168, 244, 245, 0.25) 0%, transparent 70%);
+  will-change: transform, opacity;
+  animation: cursorTapBurst 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes cursorTapBurst {
+  0% {
+    scale: 0.35;
+    opacity: 0.9;
+  }
+  100% {
+    scale: 1.55;
+    opacity: 0;
+  }
+}
+
+@media (hover: none) and (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .layer {
+    display: none;
+  }
+}

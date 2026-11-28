@@ -1,0 +1,103 @@
+.sidebar {
+  width: var(--sidebar-width, 220px);
+  min-width: var(--sidebar-width, 220px);
+  background: var(--color-sidebar-bg, #DCECF9);
+  border-right: 1px solid var(--color-sidebar-border, rgba(37, 152, 208, 0.16));
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition: width 200ms ease, min-width 200ms ease;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar.collapsed {
+  width: 56px;
+  min-width: 56px;
+}
+
+.nav {
+  padding: 8px 0 16px;
+  flex: 1;
+}
+
+.section {
+  margin-bottom: 2px;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px 4px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--color-sidebar-section, #4A738F);
+  text-transform: uppercase;
+  background: none;
+  border: none;
+  width: 100%;
+  text-align: left;
+  gap: 4px;
+}
+
+.list {
+  list-style: none;
+  padding: 0 6px;
+  margin: 0;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--color-sidebar-text, #2C4A5E);
+  text-decoration: none;
+  transition: background 150ms ease, color 150ms ease;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.navItem:hover {
+  background: var(--color-sidebar-hover, rgba(37, 152, 208, 0.13));
+  color: var(--color-text-primary, #15231D);
+}
+
+.navItem.active {
+  background: var(--color-sidebar-active-bg, linear-gradient(90deg, #D4FF70 0%, #A8F4F5 100%));
+  color: var(--color-sidebar-active-text, #15231D);
+  font-weight: 600;
+}
+
+.icon {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    left: 0;
+    top: 48px;
+    bottom: 0;
+    z-index: 100;
+    box-shadow: 4px 0 16px rgba(0,0,0,0.18);
+    transform: translateX(0);
+  }
+  .sidebar.collapsed {
+    transform: translateX(-100%);
+  }
+}
