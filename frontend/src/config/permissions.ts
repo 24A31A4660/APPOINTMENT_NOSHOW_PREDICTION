@@ -31,6 +31,7 @@ export const ROLE_PERMISSIONS: Record<string, Set<string>> = {
     'reports:export',
     'admin:retrain',
     'admin:users',
+    'users:approve',
     'admin:audit',
   ]),
   clinician: new Set([

@@ -32,6 +32,7 @@ class Permission(StrEnum):
     REPORTS_EXPORT = "reports:export"
     ADMIN_RETRAIN = "admin:retrain"
     ADMIN_USERS = "admin:users"
+    USERS_APPROVE = "users:approve"
     ADMIN_AUDIT = "admin:audit"
 
 
@@ -140,5 +141,6 @@ ROUTE_PERMISSION_MAP: list[tuple[str, str, Permission]] = [
     ("GET",  "/api/appointments",        _P.APPOINTMENTS_VIEW),
     ("POST", "/api/appointments",        _P.APPOINTMENTS_CREATE),
     ("GET",  "/api/auth/users",          _P.ADMIN_USERS),
+    ("GET",  "/api/admin/signups",       _P.USERS_APPROVE),
     ("GET",  "/api/audit",               _P.ADMIN_AUDIT),
 ]

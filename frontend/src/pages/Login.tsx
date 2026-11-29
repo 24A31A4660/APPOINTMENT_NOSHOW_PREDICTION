@@ -1,6 +1,6 @@
 /* frontend/src/pages/Login.tsx — SlotWise Split Frosted Glass Login */
 import { useRef, useState, type FormEvent } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MotionConfig, motion } from 'framer-motion';
 import {
   AlertCircle,
@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { BRAND } from '../config/brand';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 import styles from './Login.module.css';
 
 const DEMO_CHIPS = [
@@ -41,6 +42,7 @@ export default function Login() {
   const [usernameError, setUsernameError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [serverError, setServerError] = useState('');
+  const [pendingNotice, setPendingNotice] = useState('');
   const [loading, setLoading] = useState(false);
 
   const showDemoAccounts = import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === 'true';
@@ -263,6 +265,20 @@ export default function Login() {
                     <span>{serverError}</span>
                   </div>
                 )}
+                {pendingNotice && (
+                  <div
+                    role="status"
+                    className={styles.messageBox}
+                    style={{
+                      background: 'var(--badge-info-bg)',
+                      borderColor: 'var(--badge-info-border)',
+                      color: 'var(--badge-info-text)',
+                    }}
+                  >
+                    <ShieldCheck size={16} strokeWidth={2} aria-hidden="true" />
+                    <span>{pendingNotice}</span>
+                  </div>
+                )}
               </div>
 
               <button type="submit" disabled={loading} className={styles.submitBtn}>
@@ -276,6 +292,28 @@ export default function Login() {
                 )}
               </button>
             </form>
+
+            <GoogleSignInButton
+              mode="signin"
+              rememberMe={rememberMe}
+              disabled={loading}
+              onSuccess={navigateAfterLogin}
+              onPending={(msg) => {
+                setServerError('');
+                setPendingNotice(msg);
+              }}
+              onError={(msg) => {
+                setPendingNotice('');
+                setServerError(msg);
+              }}
+            />
+
+            <p className={styles.signupRow} style={{ marginTop: 14 }}>
+              Don&apos;t have an account?{' '}
+              <Link to="/signup" className={styles.signupLink}>
+                Sign up
+              </Link>
+            </p>
 
             {showDemoAccounts && (
               <div className={styles.demoSection}>

@@ -59,7 +59,7 @@ describe('RBAC Frontend', () => {
       </MemoryRouter>,
     );
     expect(screen.getByText(BRAND.name)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
   });
 
   it('renders AccessDenied page when role lacks route permission', () => {
@@ -173,7 +173,7 @@ describe('RBAC Frontend', () => {
     fireEvent.click(screen.getByRole('button', { name: /logout/i }));
     expect(localStorage.getItem(BRAND.storageTokenKey)).toBeNull();
     expect(sessionStorage.getItem(BRAND.storageTokenKey)).toBeNull();
-    expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^sign in$/i })).toBeInTheDocument();
   });
 
   it('handles 401 by triggering auth:logout and clearing session', async () => {

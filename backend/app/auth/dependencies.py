@@ -49,7 +49,8 @@ async def get_current_user(
     user_id = int(payload["sub"])
     user = get_user_by_id(user_id)
 
-    if user is None or not user.get("is_active"):
+    user_status = user.get("status", "active") if user else None
+    if user is None or not user.get("is_active") or user_status != "active" or not user.get("role"):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account deactivated or not found",

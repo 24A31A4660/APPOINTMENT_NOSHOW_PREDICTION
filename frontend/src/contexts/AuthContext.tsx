@@ -9,12 +9,18 @@ export interface AuthUser {
   role: string;
 }
 
+export interface GoogleAuthResult {
+  status: 'active' | 'pending';
+  message?: string;
+}
+
 interface AuthState {
   user: AuthUser | null;
   token: string | null;
   isAuthenticated: boolean;
   login: (username: string, password: string, rememberMe?: boolean) => Promise<void>;
   demoLogin: (username: string, rememberMe?: boolean) => Promise<void>;
+  googleLogin: (credential: string, rememberMe?: boolean) => Promise<GoogleAuthResult>;
   logout: () => void;
   hasPermission: (perm: string) => boolean;
 }
@@ -94,6 +100,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [authenticate],
   );
 
+  const googleLogin = useCallback(
+    async (credential: string, rememberMe = false): Promise<GoogleAuthResult> => {
+      let res: Response;
+      try {
+        res = await fetch('/api/auth/google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ credential, remember_me: rememberMe }),
+        });
+      } catch {
+        throw new Error('Unable to reach server. Check your connection and try again.');
+      }
+
+      if (res.status === 202) {
+        const body = await res.json().catch(() => null);
+        return {
+          status: 'pending',
+          message: body?.message ?? 'Your account is awaiting admin approval.',
+        };
+      }
+
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => null);
+        if (res.status === 401) {
+          throw new Error(errBody?.detail ?? 'Invalid Google credential');
+        }
+        if (res.status === 429) {
+          throw new Error('Too many attempts. Try again later.');
+        }
+        if (res.status === 403 || res.status === 503) {
+          throw new Error(errBody?.detail ?? 'Access denied.');
+        }
+        throw new Error('Google sign-in failed. Please try again.');
+      }
+
+      const data = await res.json();
+      const targetStorage = rememberMe ? localStorage : sessionStorage;
+      const otherStorage = rememberMe ? sessionStorage : localStorage;
+
+      otherStorage.removeItem(BRAND.storageTokenKey);
+      otherStorage.removeItem(BRAND.storageUserKey);
+      targetStorage.setItem(BRAND.storageTokenKey, data.access_token);
+      targetStorage.setItem(BRAND.storageUserKey, JSON.stringify(data.user));
+      setSession({ token: data.access_token, user: data.user });
+      return { status: 'active' };
+    },
+    [],
+  );
+
   const logout = useCallback(() => {
     localStorage.removeItem(BRAND.storageTokenKey);
     localStorage.removeItem(BRAND.storageUserKey);
@@ -120,7 +175,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, isAuthenticated: !!token && !!user, login, demoLogin, logout, hasPermission }}
+      value={{
+        user,
+        token,
+        isAuthenticated: !!token && !!user,
+        login,
+        demoLogin,
+        googleLogin,
+        logout,
+        hasPermission,
+      }}
     >
       {children}
     </AuthContext.Provider>

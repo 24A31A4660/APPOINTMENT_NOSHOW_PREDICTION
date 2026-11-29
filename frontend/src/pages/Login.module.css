@@ -334,7 +334,7 @@
   margin-top: 2px;
   border: none;
   border-radius: 11px;
-  background: linear-gradient(135deg, #1b7ec4 0%, #0ea5a8 56%, #19b947 100%);
+  background: linear-gradient(135deg, #0b5d99 0%, #0b7a7d 56%, #117a34 100%);
   color: #ffffff;
   font-family: inherit;
   font-size: 0.9rem;
@@ -360,6 +360,24 @@
 
 .spinner {
   animation: spin 0.9s linear infinite;
+}
+
+.signupRow {
+  margin: 4px 0 0;
+  text-align: center;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.signupLink {
+  font-weight: 600;
+  color: var(--color-chip-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.signupLink:hover {
+  color: var(--color-accent-blue);
 }
 
 @keyframes spin {
