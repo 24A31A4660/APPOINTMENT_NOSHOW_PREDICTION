@@ -144,6 +144,12 @@ APPOINTMENT_NOSHOW_PREDICTION/
 | **`analyst`** | 6 evaluation metric KPIs (no duplicate table), risk donut, fairness summary, drift status | Aggregate analytics only: Dataset Intelligence, Model Lab, Ablation, Fairness, Monitoring, Simulator |
 | **`viewer`** | 4 cohort KPIs, risk donut, 2-item insights (no model table or selected model) | Read-only aggregates: Dataset Intelligence, Model Leaderboard & Performance, Limitations |
 
+### User Lifecycle & Admin-Approved Sign Up
+
+- **Self-Registration (`/signup` -> `POST /api/auth/signup`) & Google Sign-In (`POST /api/auth/google`):** Visitors can request an account (`full_name`, `email`, `username`, password `>= 10` characters outside common passwords, requested non-admin role, hidden honeypot field). Public sign-up always creates a **`pending`** user (`role = ""`, `is_active = 0`) and returns a uniform generic `202` confirmation (`"If this email can be registered, your request has been received."`) to prevent email/username enumeration. Both `/login` and `/signup` always display a `"Sign in with Google"` / `"Sign up with Google"` button directly below the form (rendered via Google Identity Services when `VITE_GOOGLE_CLIENT_ID` is set, or disabled with `"Google sign-in is not configured"` when unset); backend `/api/auth/google` verifies the Google ID token (`GOOGLE_CLIENT_ID`), logs in active registered accounts with their database role, or creates a `pending` request for unregistered verified Google emails.
+- **Pending Login Gate:** Pending accounts receive HTTP `403` (`"Your account is awaiting admin approval."`), rejected accounts receive `"Your registration request was not approved."`, and suspended accounts are blocked from both login and bearer-token API access.
+- **Admin Approval Queue (`/users` Pending Requests tab):** Protected by `Permission.USERS_APPROVE` (`users:approve`, Admin only) across `/api/admin/signups`, `/approve` (with optional role override across all 6 roles), `/reject` (optional reason), and `/api/admin/users/{id}/suspend|reactivate`. All lifecycle actions (`signup_requested`, `signup_duplicate_ignored`, `signup_approved`, `signup_rejected`, `user_suspended`, `user_reactivated`, `login_blocked_pending`) are written to `audit_log` without passwords or tokens.
+
 Full role-permission and sidebar mapping: [docs/RBAC.md](docs/RBAC.md). Deep Q&A: [docs/VIVA_QUESTIONS.md](docs/VIVA_QUESTIONS.md).
 
 ---
@@ -225,7 +231,7 @@ Open `http://localhost:5173/login` and sign in with your seeded credentials (or 
 
 ```bash
 # Python linter & backend test suite
-python -m ruff check ml/ backend/ scripts/ tests/
+python -m ruff check ml/ backend/ scripts/ tests/ alembic/
 python -m pytest tests/ -v
 
 # Frontend tests, lint & production build
@@ -236,9 +242,9 @@ npm run build
 ```
 
 Observed results:
-- **Ruff:** `0` errors across `ml/`, `backend/`, `scripts/`, `tests/`
-- **Pytest:** `237 passed, 1 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally)
-- **Vitest:** `5` files, `25 passed`
+- **Ruff:** `0` errors across `ml/`, `backend/`, `scripts/`, `tests/`, `alembic/`
+- **Pytest:** `266 passed, 2 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally; `test_postgres_migrations_and_auth_crud` skips locally without `TEST_POSTGRES_URL` and runs in CI `postgres-tests`)
+- **Vitest:** `7` files, `35 passed`
 - **Production Build:** `tsc -b && vite build` passed (`0` errors)
 
 ---
@@ -247,16 +253,88 @@ Observed results:
 
 - **Backend warns `Auth DB (...) has 0 users` on startup:** Run `python -m scripts.seed_demo_users` once after setting `.env`. Both API and seeder anchor `data/auth.db` to the repository root regardless of current working directory.
 - **`.env` edits not taking effect / trailing spaces or quotes:** Root `.env` is parsed by [backend/app/core/env.py](backend/app/core/env.py) and loaded by Vite (`envDir: '..'`); surrounding quotes and whitespace are trimmed automatically. To apply changed passwords to existing rows, pass `--reset-passwords`.
+- **Google Sign-In disabled / `VITE_` prefix & Vite restart:** Vite only exposes environment variables prefixed with `VITE_` (`VITE_GOOGLE_CLIENT_ID`) to client JavaScript, and reads `.env` on server startup. After adding or changing `VITE_GOOGLE_CLIENT_ID` (and matching backend `GOOGLE_CLIENT_ID`) in `.env`, **restart the Vite dev server** (`cd frontend && npm run dev`) so `import.meta.env.VITE_GOOGLE_CLIENT_ID` updates.
+- **Google `Error 400: origin_mismatch`:** In Google Cloud Console -> *APIs & Services* -> *Credentials* -> your OAuth 2.0 Web Client ID -> **Authorized JavaScript origins**, add your exact browser origin (e.g., `http://localhost:5173` and/or `http://127.0.0.1:5173`) with matching scheme and port and wait a few minutes for propagation.
+- **Google OAuth consent screen *Testing* / test-users limitation:** While an OAuth consent screen is in **Testing** publishing status, only Google accounts explicitly listed under **Test users** in Google Cloud Console can complete sign-in; other Google accounts are blocked with an *Access blocked* error until added as test users or the app is published.
 - **`401 Invalid username or password`:** Check server logs for the specific diagnostic reason (`not found in auth DB` vs. `password mismatch`)—never exposed to the client UI.
 - **`429 Too many attempts` on localhost:** Failed logins share an in-memory per-IP counter (`10` attempts / `300s`). Restart the backend or call `POST /api/auth/rate-limits/reset` as an authenticated admin.
 - **Frontend requests not reaching FastAPI:** Confirm FastAPI is on `:8000` and Vite is running on `:5173` (which proxies `/api` to `http://localhost:8000`).
-- **Role permissions mismatch:** Verify user `role` in SQLite `users` matches [backend/app/auth/permissions.py](backend/app/auth/permissions.py) and `is_active = 1`.
+- **Role permissions mismatch:** Verify user `role` in the auth database `users` table matches [backend/app/auth/permissions.py](backend/app/auth/permissions.py) and `is_active = 1`.
+
+---
+
+## Live Demo & Production Deployment (Vercel + Render + PostgreSQL)
+
+> **Live Demo URLs** *(fill in after deploying your Vercel & Render services)*:
+> - **Frontend (Vercel):** `https://<your-vercel-app>.vercel.app`
+> - **Backend API (Render):** `https://<your-render-service>.onrender.com`
+> - **Health Check:** `https://<your-render-service>.onrender.com/api/health`
+
+### Production Architecture
+
+```text
+Browser (HTTPS)
+   │
+   ▼
+Vercel CDN / SPA (frontend/dist, vercel.json rewrites)
+   │  VITE_API_BASE_URL (HTTPS + Bearer JWT)
+   ▼
+Render Web Service (Gunicorn + UvicornWorker, backend/main.py)
+   │  SQLAlchemy Core + Alembic migrations (DATABASE_URL)
+   ▼
+Render Managed PostgreSQL (users, audit_log, appointments, interventions)
+```
+
+- **Why not Vercel Python Serverless Functions for the API?**
+  Measured installed dependencies are **230.88 MB** (`requirements-api.txt`) + **574.10 MB** (`requirements-ml.txt`) = **~805 MB** uncompressed, exceeding Vercel's 500 MB Python Function limit. Moreover, `care_model.joblib` (`0.19 MB`) uses `LightGBM`, `IsotonicRegression`, and `SHAP` at runtime, and an ephemeral `/tmp` filesystem cannot persist `auth.db` or `appointments.db`.
+- **Why PostgreSQL replaces SQLite in production:**
+  Render's free web tier uses an ephemeral filesystem (no persistent disk on `plan: free`), so SQLite files would be wiped on redeploy/sleep. SQLAlchemy Core (`backend/app/core/db.py` + `backend/app/core/schema.py`) + idempotent Alembic migrations (`alembic/`) target **PostgreSQL** via `DATABASE_URL` in production while keeping **SQLite** as the zero-config local development default.
+- **Model artifact & precomputed aggregates strategy:**
+  `models/artifacts/care_model.joblib` (**0.19 MB**) is committed to the repository alongside aggregate evaluation files under `reports/metrics/`. Pinned runtime dependencies (`scikit-learn==1.9.1`, `lightgbm==4.7.0`, `joblib==1.6.0`, `numpy==2.5.5`, `PYTHON_VERSION=3.13.17`) match the trained artifact, and API startup (`backend/app/core/model_cache.py`) loads the model and predicts one smoke-check row to verify inference readiness. When `data/raw/KaggleV2-May-2016.csv` (`10.24 MB`, gitignored) is absent in production, admin/viewer KPI cards and dataset summary endpoints read `reports/metrics/dataset_summary.json` (generated by `python -m scripts.generate_dataset_summary`, aggregates only, no patient rows), and `reports/metrics/test_predictions.csv` stores aggregated probability bins and risk-bucket counts only (no row identifiers).
+
+### Deployment Steps (Summary)
+
+1. **Render (Backend + Postgres):** Connect GitHub repo via [`render.yaml`](render.yaml) (Blueprint). Render provisions `slotwise-db` (PostgreSQL), injects `DATABASE_URL`, generates `JWT_SECRET`, sets `PYTHON_VERSION=3.13.17`, runs `alembic upgrade head`, and starts `gunicorn`.
+2. **One-time admin bootstrap (two options):**
+   - **Option A (No Shell needed, works on free tier):** Set `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` (≥ 12 chars), and optional `ADMIN_BOOTSTRAP_EMAIL` in Render env vars before deploy. `backend/main.py` creates the first active admin automatically at startup when the database has `0` users (ignored afterwards). Remove the password env var after verifying login.
+   - **Option B (Render Shell / Job):**
+     ```bash
+     ADMIN_BOOTSTRAP_USERNAME=admin \
+     ADMIN_BOOTSTRAP_PASSWORD="<strong-12+-char-password>" \
+     ADMIN_BOOTSTRAP_EMAIL="admin@example.com" \
+     python -m scripts.bootstrap_admin
+     ```
+3. **Vercel (Frontend):** Import GitHub repo, set **Root Directory** = `frontend`, **Build Command** = `npm run build`, **Output Directory** = `dist`, and configure env vars below.
+4. **Update `CORS_ORIGINS` & `CORS_ORIGIN_REGEX`** in Render with your live Vercel URL, and update **Google Cloud Console** Authorized JavaScript origins if Google Sign-In is enabled.
+
+### Production Environment Variables
+
+| Variable | Where Set | Visibility | Purpose |
+|---|---|---|---|
+| `VITE_API_BASE_URL` | Vercel | Public (`VITE_`) | Hosted Render API base URL (no trailing slash) |
+| `VITE_GOOGLE_CLIENT_ID` | Vercel | Public (`VITE_`) | Optional Google OAuth 2.0 Web Client ID |
+| `VITE_SHOW_DEMO_ACCOUNTS` | Vercel | Public (`VITE_`) | Must be `false` in production |
+| `DATABASE_URL` | Render | Secret | Managed PostgreSQL connection string |
+| `JWT_SECRET` | Render | Secret | 64-char random signing key (startup fails if missing/default in prod) |
+| `ENVIRONMENT` | Render | Config | `production` (enables strict `JWT_SECRET` validation) |
+| `CORS_ORIGINS` | Render | Config | Exact Vercel production origin (`https://...vercel.app`) |
+| `CORS_ORIGIN_REGEX` | Render | Config | Preview deployment regex (`^https://slotwise(-[a-z0-9-]+)?\.vercel\.app$`) |
+| `FORWARDED_ALLOW_IPS` | Render | Config | Trusted proxy IPs for `X-Forwarded-For` rate limiting |
+| `GOOGLE_CLIENT_ID` | Render | Config | Must match `VITE_GOOGLE_CLIENT_ID` if enabled |
+| `ENABLE_DEMO_QUICK_LOGIN` | Render | Config | Must be `false` in production |
+
+### Deployment Troubleshooting
+
+- **CORS errors (`Access-Control-Allow-Origin`):** Ensure `CORS_ORIGINS` in Render matches your exact Vercel origin (no trailing `/`, `https://`), and `CORS_ORIGIN_REGEX` covers preview URLs. Never use `*` with credentials.
+- **Cold starts (first request slow or 502/503):** Render free-tier web services sleep after 15 minutes of inactivity (~30–50s wake-up). The frontend (`frontend/src/services/api.ts` + `ColdStartBanner.tsx`) automatically retries transient `502`/`503`/`504` responses and displays a status banner.
+- **Google `origin_mismatch` / `401 invalid_client`:** Add your Vercel production URL (`https://<app>.vercel.app`) to **Authorized JavaScript origins** in Google Cloud Console. Keep `Testing` mode test users listed.
+- **404 on page refresh (`/login`, `/signup`, `/dashboard`):** Verify `frontend/vercel.json` is present and Vercel Root Directory is `frontend`.
 
 ---
 
 ## Limitations & Future Work
 
-- **Quick-mode model artifacts** are excluded from Git (reproducible via `ml.train`).
+- **Large training binaries (`*.pkl`)** are excluded from Git (reproducible via `ml.train`), while the lightweight calibrated LightGBM artifact (`models/artifacts/care_model.joblib`, `0.19 MB`) is committed for inference deployment.
 - **`/uncertainty` (`Prediction Uncertainty`)** renders `NotImplemented` and awaits conformal/quantile interval wiring.
 - **Kaggle date granularity:** `AppointmentDay` lacks clock times, so operational lists show booking timestamp (`ScheduledDay`) alongside date-only slots.
 - **Prototype IAM:** Uses local SQLite, browser storage JWTs (`slotwise_token`), and an in-memory rate limiter rather than `httpOnly` cookie refresh + Redis; legacy `app.py` (Streamlit) is unauthenticated and excluded from production use.

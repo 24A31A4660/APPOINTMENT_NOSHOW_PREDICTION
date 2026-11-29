@@ -72,7 +72,8 @@
 - [x] `backend/app/auth/database.py` — root-anchored SQLite `users` and `audit_log` tables (`data/auth.db`, gitignored) + startup 0-user warning & schema checks
 - [x] `backend/app/auth/security.py` — `bcrypt` password hashing via `passlib`, HS256 JWT tokens via `PyJWT`, in-memory login rate limiter + admin reset endpoint (`POST /api/auth/rate-limits/reset`), `remember_me` expiry
 - [x] `backend/app/auth/dependencies.py` — `get_current_user` and `require_permission(...)` applied to all routes except `/api/health` and `/api/auth/login`
-- [x] `backend/app/api/auth.py` & `audit_log.py` — `/api/auth/login`, `/api/auth/demo-login`, `/api/auth/me`, admin `/api/auth/users` CRUD, `/api/audit`
+- [x] `backend/app/api/auth.py`, `admin_signups.py` & `audit_log.py` — `/api/auth/login`, `/api/auth/demo-login`, public `/api/auth/signup` (pending approval, `10+` char password policy, anti-enumeration, honeypot, IP+email rate limits), admin `users:approve` workflow (`/api/admin/signups`, approve/reject, suspend/reactivate), `/api/auth/me`, `/api/auth/users`, `/api/audit`
+- [x] Idempotent SQLite user lifecycle migration (`full_name`, `email`, `status` [`pending`|`active`|`rejected`|`suspended`], `requested_role`, `rejection_reason`, `approved_by`, `approved_at`) + React `/signup` page (`Signup.tsx`) and Admin `"Pending requests"` tab (`UserManagement.tsx`)
 - [x] Row-level & field-level protections (`Analyst`/`Viewer` aggregate-only, `Front Desk` stripped appointment fields & hidden SHAP)
 - [x] `scripts/seed_demo_users.py` (+ `scripts/seed_users.py` compat wrapper) — idempotent demo user seeder (`--reset-passwords`, `--generate-passwords`, `--strict-db`) reading stripped `.env` vars with fail-loud validation
 - [x] Visual & DOM contrast verification via headless Chrome Playwright across all 6 roles at `1440x900` and `390x800` in light & dark mode (`docs/screenshots/dashboards/`, `min_contrast >= 4.69:1` light, `>= 6.93:1` dark)
@@ -113,7 +114,7 @@
 | Stacking ensemble recall = 7.1% | Expected | At default threshold=0.5, Stacking is conservative. With threshold=0.15 (cost-sensitive), other metrics improve. |
 | `httpx` deprecation warning | Minor | FastAPI TestClient recommends `httpx2`. Not blocking. |
 | PDF report generation | Not done | ReportLab installed; endpoint could be added. |
-| Vitest frontend tests | Done | 19 RBAC, Login, Cursor, and KPI Contrast/Role UI tests passing via `npm test`. |
+| Vitest frontend tests | Done | 35 RBAC, Login, Signup/Approval, Google Sign-In, Cursor, and KPI Contrast/Role UI tests passing via `npm test`. |
 | Playwright E2E tests | Not done | Browser verification performed interactively instead of Playwright CI suite. |
 | `PredictionUncertainty.tsx` | Minimal | Routes to NotImplemented page. |
 | Auth architecture | Demo-grade | SQLite + localStorage JWT + in-memory rate limiter; not production enterprise IAM. |
@@ -141,5 +142,6 @@
 - [ ] Add data drift detection using PSI/KS statistics
 - [ ] Add model retraining API endpoint
 - [ ] Dockerise backend + frontend
-- [ ] Deploy to cloud (GCP / AWS / Render)
+- [x] Prepare cloud deployment architecture: Vercel SPA (`frontend/vercel.json`, `VITE_API_BASE_URL`, cold-start retry), Render FastAPI (`render.yaml`, Gunicorn + UvicornWorker), and Managed PostgreSQL via SQLAlchemy Core + Alembic migrations (replacing ephemeral SQLite in production; why Vercel Python Functions are unsuitable at ~805 MB total dependencies vs 500 MB limit)
+- [ ] Deploy live to Vercel + Render + Postgres and verify live URLs
 - [ ] Add real-time appointment feed via WebSocket

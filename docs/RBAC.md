@@ -30,6 +30,7 @@ Centralized in [`backend/app/auth/permissions.py`](../backend/app/auth/permissio
 | PDF report export | `reports:export` | Yes | Yes | Yes | No | Yes | No |
 | Retrain / activate model | `admin:retrain` | Yes | No | No | No | No | No |
 | User and role management | `admin:users` | Yes | No | No | No | No | No |
+| Approve / reject sign-ups & suspend users | `users:approve` | Yes | No | No | No | No | No |
 | Audit log view | `admin:audit` | Yes | No | No | No | No | No |
 
 ### Role-to-Widget Dashboard Matrix (`GET /api/dashboard` & `dashboardConfig.ts`)
@@ -75,7 +76,19 @@ Client                          FastAPI (/api/auth/login)               SQLite (
 - **Hashing:** `passlib` with `bcrypt` (`hash_password` / `verify_password` in `backend/app/auth/security.py`). Plaintext passwords are never stored or logged.
 - **JWT Signing:** HS256 via `PyJWT`, configured by `JWT_SECRET`, `JWT_EXPIRY_MINUTES` (default `60`), and `JWT_REMEMBER_EXPIRY_MINUTES` (default `1440` for `"Keep me signed in"`) environment variables. See `.env.example`.
 - **Rate Limiting:** In-memory sliding window (`RATE_LIMIT_MAX = 10` attempts per `RATE_LIMIT_WINDOW = 300s` per client IP) returning HTTP `429 Too Many Requests`.
-- **Error Responses:** Missing/invalid/expired tokens return `401 Unauthorized`; missing permissions return `403 Forbidden` (`"Insufficient permissions"`). Login errors always present generic messages (`"Invalid username or password"` or `"Too many attempts. Try again later."`) to avoid username/password enumeration.
+- **Error Responses:** Missing/invalid/expired tokens return `401 Unauthorized`; missing permissions return `403 Forbidden` (`"Insufficient permissions"`). Unknown usernames and wrong passwords return `"Invalid username or password"` (`401`), whereas password-verified accounts in non-active lifecycle states return explicit `403` blocks (`"Your account is awaiting admin approval."`, `"Your registration request was not approved."`, or `"Account is deactivated"`).
+
+### Account Lifecycle & Admin-Approved Sign Up
+
+- **Status Model (`users.status`):** `pending` | `active` | `rejected` | `suspended` (plus `full_name`, `email`, `requested_role`, `rejection_reason`, `approved_by`, `approved_at` applied via idempotent `init_auth_tables()` migration that keeps pre-existing seeded accounts `active`).
+- **Self-Registration (`POST /api/auth/signup`):**
+  - Accepts `full_name`, `email`, `username`, `password` (`>= 10` chars, rejects common password list), `requested_role` (`clinician`, `care_coordinator`, `front_desk`, `analyst`, `viewer`; strictly rejects `admin`), and an off-screen honeypot (`website`). Ignores any caller-supplied `role` or `status` fields (`extra="ignore"`).
+  - Protected by per-IP (`10 / 15m`) and per-email (`5 / 15m`) rate limits (`429`).
+  - Anti-enumeration: new requests, duplicate emails/usernames, and honeypot submissions return the exact same `202` message (`"If this email can be registered, your request has been received."`); duplicates create no account and log `signup_duplicate_ignored`.
+  - Created accounts start with `status = "pending"`, `role = ""`, `is_active = 0` — zero permissions and rejected by `get_current_user` (`401`) even if a token were presented.
+  - Note: Google Sign-In / OAuth is not implemented in this codebase.
+- **Admin Approval API (`Permission.USERS_APPROVE`, `users:approve`):**
+  - `GET /api/admin/signups` (`?status=...`), `POST /api/admin/signups/{id}/approve` (`{ role }` across all 6 `Role` values, allowing role override), `POST /api/admin/signups/{id}/reject` (optional `{ reason }`), `POST /api/admin/users/{id}/suspend` (self-suspend blocked), `POST /api/admin/users/{id}/reactivate` (requires an assigned role).
 
 ### Frontend Token Storage & "Keep me signed in" Tradeoff
 - SlotWise stores the token under `slotwise_token` (`AuthContext.tsx` + `services/api.ts`) using **two real behaviours** tied to the `"Keep me signed in"` checkbox:
@@ -92,7 +105,9 @@ Client                          FastAPI (/api/auth/login)               SQLite (
 Stored in SQLite `data/auth.db` (`audit_log` table: `id`, `user_id`, `username`, `action`, `resource`, `outcome`, `detail`, `ip_address`, `timestamp`).
 
 Logged events include:
-- `login_success`, `login_failed`, `login_inactive`, `login_rate_limited`
+- `login_success`, `login_failed`, `login_inactive`, `login_rate_limited`, `login_blocked_pending`, `login_blocked_rejected`
+- `signup_requested`, `signup_duplicate_ignored`, `signup_honeypot_blocked`, `signup_rate_limited`
+- `signup_approved`, `signup_rejected`, `user_suspended`, `user_reactivated`
 - `prediction_single`, `prediction_batch` (logs row count only)
 - `appointment_created`, `appointment_updated`, `appointment_deleted` (logs `appointment:<id>` only)
 - `user_created`, `user_updated`
@@ -131,3 +146,11 @@ Locked-out localhost rate-limit counters can be cleared by restarting the backen
 ## 5. Legacy Streamlit Fallback (`app.py`)
 
 `app.py` is retained strictly as an **unauthenticated local research prototype** and is **not** intended for production or multi-user deployment. Use the FastAPI + React stack for authenticated RBAC operation.
+
+---
+
+## 6. Production Database & Proxy Hardening
+
+- **PostgreSQL in production / SQLite locally:** `backend/app/auth/database.py` and `backend/app/api/appointments.py` run on SQLAlchemy Core (`backend/app/core/db.py`) with idempotent Alembic migrations (`alembic/`). When `DATABASE_URL` is set, RBAC users, `audit_log`, `appointments`, and `interventions` persist in managed PostgreSQL instead of ephemeral local SQLite files.
+- **Proxy-aware rate limiting:** Behind Render/Vercel proxies, `ProxyHeadersMiddleware` (`FORWARDED_ALLOW_IPS`) + `get_client_ip(request)` resolve the client IP from `X-Forwarded-For` so per-IP login and signup rate limits remain accurate.
+- **Admin bootstrap:** In production (`ENABLE_DEMO_QUICK_LOGIN=false`), create the initial administrator via `python -m scripts.bootstrap_admin` using environment variables (`ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD`, `ADMIN_BOOTSTRAP_EMAIL`).

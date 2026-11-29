@@ -193,9 +193,10 @@ Full subgroup metrics: `reports/metrics/fairness.csv`
 ## 10B. Security & Role-Based Access Control (RBAC)
 
 - **6 Roles:** `admin`, `clinician`, `care_coordinator`, `front_desk`, `analyst`, `viewer` managed in one central map (`backend/app/auth/permissions.py`).
-- **Backend Enforcement:** Every route except `/api/health` and `/api/auth/login` enforces `get_current_user` and `require_permission(...)`, returning generic `401` / `403` errors with zero info leaks.
+- **Admin-Approved Self-Registration:** Public `/signup` (`POST /api/auth/signup`) creates `pending` role-less accounts enforcing `10+`-char passwords, common-password rejection, honeypot trapping, IP+email rate limits, and uniform non-enumerating responses; login blocks `pending`, `rejected`, and `suspended` accounts cleanly while admins review requests via `Permission.USERS_APPROVE` (`users:approve`).
+- **Backend Enforcement:** Every route except `/api/health`, `/api/auth/login`, `/api/auth/demo-login`, and `/api/auth/signup` enforces `get_current_user` and `require_permission(...)`, returning `401` / `403` errors cleanly.
 - **Data Minimization:** `Analyst` and `Viewer` receive aggregate metrics only; `Front Desk` receives limited scheduling fields (`appointments.py` `_filter_for_role`) and no SHAP internals.
-- **Audit & Hardening:** `bcrypt` hashing, `JWT_SECRET` env var configuration, IP login rate limiting (`429`), and PII-free SQLite `audit_log`. See [docs/RBAC.md](docs/RBAC.md).
+- **Audit & Hardening:** `bcrypt` hashing, `JWT_SECRET` env var configuration, IP/email rate limiting (`429`), and PII-free SQLite `audit_log`. See [docs/RBAC.md](docs/RBAC.md).
 
 ---
 
@@ -203,19 +204,21 @@ Full subgroup metrics: `reports/metrics/fairness.csv`
 
 ```
 Backend (pytest tests/ -v):
-237 passed, 1 skipped, 1 warning
+259 passed, 1 skipped, 1 warning
 
 test_api.py             13 passed (with JWT auth; 1 intentional skip: "no model" when model exists)
 test_core.py            12 passed
 test_core_legacy.py     12 passed
 test_dashboard_roles.py 11 passed (strict role-filtered GET /api/dashboard & updated route RBAC)
 test_features.py         9 passed
+test_google_auth.py      4 passed (Google ID token verification, RBAC role mapping, 503/401/403, auto-pending signup & approval)
 test_preprocessing.py    8 passed
-test_rbac.py           167 passed (parameterised role x route matrix, 401/403/rate-limit/row-privacy/audit)
+test_rbac.py           174 passed (parameterised role x route matrix, 401/403/rate-limit/row-privacy/audit)
 test_seed_and_auth.py    6 passed (hashing roundtrip, .env loader, idempotent seed & --reset-passwords, 401/429/demo-login)
+test_signup_approval.py 10 passed (idempotent migration, password policy, anti-enumeration, honeypot, rate limits, 403 matrix, approve/override/reject/suspend, audit hygiene)
 
 Frontend (npm test):
-25 passed (RBAC routes/sidebar/401/403, Role dashboards, Login flow, KPI & metric contrast tokens, Animated cursor)
+35 passed (RBAC routes/sidebar/401/403, Role dashboards, Login flow, Signup/Approval UI, Google Sign-In UI states, KPI & metric contrast tokens, Animated cursor)
 ```
 
 Remaining warning: FastAPI TestClient / httpx2 deprecation (not project code).
