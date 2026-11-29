@@ -13,15 +13,47 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
+          python-version: '3.13'
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Lint with ruff
-        run: ruff check ml/ backend/ scripts/ tests/
+        run: ruff check ml/ backend/ scripts/ tests/ alembic/
       - name: Run pytest suite
         env:
           JWT_SECRET: ci-test-jwt-secret-at-least-32-characters-long
         run: pytest tests/ -v --cov=ml --cov=backend --cov-report=term-missing
+
+  postgres-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: slotwise
+          POSTGRES_PASSWORD: slotwise_ci_password
+          POSTGRES_DB: slotwise_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Run Alembic migrations & tests against PostgreSQL 16
+        env:
+          DATABASE_URL: postgresql://slotwise:slotwise_ci_password@localhost:5432/slotwise_test
+          TEST_POSTGRES_URL: postgresql://slotwise:slotwise_ci_password@localhost:5432/slotwise_test
+          JWT_SECRET: ci-test-jwt-secret-at-least-32-characters-long
+        run: |
+          alembic upgrade head
+          pytest tests/test_db_migrations.py -v
 
   frontend-tests:
     runs-on: ubuntu-latest
