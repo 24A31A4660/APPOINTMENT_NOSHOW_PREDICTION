@@ -23,6 +23,18 @@ type ExplainResult = {
   top_negative: Array<{ feature: string; value: number }>;
 };
 
+type FormState = {
+  Gender: string;
+  Age: string;
+  ScheduledDay: string;
+  AppointmentDay: string;
+  Scholarship: string;
+  Hipertension: string;
+  Diabetes: string;
+  Alcoholism: string;
+  Handcap: string;
+};
+
 const RISK_COLORS: Record<string, string> = {
   Low: '#19B947', Moderate: '#F59E0B', High: '#FF5268', 'Very High': '#DC2626',
 };
@@ -31,7 +43,7 @@ export default function IndividualPrediction() {
   const { hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const canExplain = hasPermission('explain:view');
-  const [form, setForm] = useState(() => ({
+  const [form, setForm] = useState<FormState>(() => ({
     Gender: searchParams.get('Gender') || 'F',
     Age: searchParams.get('Age') || '35',
     ScheduledDay: searchParams.get('ScheduledDay') || '2016-04-29',
@@ -78,41 +90,6 @@ export default function IndividualPrediction() {
   const explain = explainMut.data as ExplainResult | undefined;
   const riskColor = result ? (RISK_COLORS[result.risk_category] ?? '#6B7772') : '#6B7772';
 
-  const Field = ({ label, name, type = 'text', options }: {
-    label: string; name: string; type?: string; options?: string[];
-  }) => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7772' }} htmlFor={name}>{label}</label>
-      {options ? (
-        <select
-          id={name} name={name} value={(form as any)[name]}
-          onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.value }))}
-          style={inputStyle}
-        >
-          {options.map((o) => <option key={o} value={o}>{o}</option>)}
-        </select>
-      ) : (
-        <input
-          id={name} type={type} value={(form as any)[name]}
-          onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.value }))}
-          style={inputStyle}
-        />
-      )}
-    </div>
-  );
-
-  const Check = ({ name, label }: { name: string; label: string }) => (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: '#3A5A6E' }}>
-      <input
-        type="checkbox"
-        checked={(form as any)[name] === '1'}
-        onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.checked ? '1' : '0' }))}
-        style={{ accentColor: '#2598D0', width: 14, height: 14 }}
-      />
-      {label}
-    </label>
-  );
-
   return (
     <div>
       <PageHeader
@@ -126,19 +103,19 @@ export default function IndividualPrediction() {
         <Card title="Appointment Details" tint="blue">
           <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-              <Field label="Scheduling Date" name="ScheduledDay" type="date" />
-              <Field label="Appointment Date" name="AppointmentDay" type="date" />
-              <Field label="Age" name="Age" type="number" />
-              <Field label="Recorded Gender" name="Gender" options={['F', 'M']} />
+              <Field label="Scheduling Date" name="ScheduledDay" type="date" form={form} setForm={setForm} />
+              <Field label="Appointment Date" name="AppointmentDay" type="date" form={form} setForm={setForm} />
+              <Field label="Age" name="Age" type="number" form={form} setForm={setForm} />
+              <Field label="Recorded Gender" name="Gender" options={['F', 'M']} form={form} setForm={setForm} />
             </div>
 
             <div>
               <p style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7772', marginBottom: 8 }}>Medical Conditions & Social</p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <Check name="Scholarship" label="Welfare Scholarship" />
-                <Check name="Hipertension" label="Hypertension" />
-                <Check name="Diabetes" label="Diabetes" />
-                <Check name="Alcoholism" label="Alcoholism" />
+                <Check name="Scholarship" label="Welfare Scholarship" form={form} setForm={setForm} />
+                <Check name="Hipertension" label="Hypertension" form={form} setForm={setForm} />
+                <Check name="Diabetes" label="Diabetes" form={form} setForm={setForm} />
+                <Check name="Alcoholism" label="Alcoholism" form={form} setForm={setForm} />
               </div>
             </div>
 
@@ -293,5 +270,66 @@ function FeatureBar({ feature, value, color, maxVal }: { feature: string; value:
         <div style={{ width: `${pct}%`, height: '100%', background: color, borderRadius: 2, transition: 'width 300ms ease' }} />
       </div>
     </div>
+  );
+}
+
+function Field({
+  label,
+  name,
+  type = 'text',
+  options,
+  form,
+  setForm,
+}: {
+  label: string;
+  name: keyof FormState;
+  type?: string;
+  options?: string[];
+  form: FormState;
+  setForm: React.Dispatch<React.SetStateAction<FormState>>;
+}) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <label style={{ fontSize: '0.75rem', fontWeight: 600, color: '#6B7772' }} htmlFor={name}>{label}</label>
+      {options ? (
+        <select
+          id={name} name={name} value={form[name]}
+          onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.value }))}
+          style={inputStyle}
+        >
+          {options.map((o) => <option key={o} value={o}>{o}</option>)}
+        </select>
+      ) : (
+        <input
+          id={name} type={type} value={form[name]}
+          onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.value }))}
+          style={inputStyle}
+        />
+      )}
+    </div>
+  );
+}
+
+function Check({
+  name,
+  label,
+  form,
+  setForm,
+}: {
+  name: keyof FormState;
+  label: string;
+  form: FormState;
+  setForm: React.Dispatch<React.SetStateAction<FormState>>;
+}) {
+  return (
+    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.78rem', color: '#3A5A6E' }}>
+      <input
+        type="checkbox"
+        checked={form[name] === '1'}
+        onChange={(e) => setForm((p) => ({ ...p, [name]: e.target.checked ? '1' : '0' }))}
+        style={{ accentColor: '#2598D0', width: 14, height: 14 }}
+      />
+      {label}
+    </label>
   );
 }
