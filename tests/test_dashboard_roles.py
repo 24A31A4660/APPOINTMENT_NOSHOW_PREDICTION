@@ -225,25 +225,40 @@ def test_front_desk_upcoming_appointments_stripped_to_limited_fields(dashboard_e
 
 
 def test_clinician_receives_selected_date_risks_and_shap_without_unique_patients(dashboard_env) -> None:
-    if not Path(settings.RAW_CSV).exists():
-        pytest.skip("Raw Kaggle CSV not available on fresh clone")
-    client, headers_by_role = dashboard_env
-    # Default uses latest appointment date in dataset (not wall clock)
-    default_resp = client.get("/api/dashboard", headers=headers_by_role[Role.CLINICIAN]).json()
-    assert default_resp["selected_date"] == default_resp["available_dates"][-1]
-    assert len(default_resp["kpis"]) == 3
-    kpi_ids = {k["id"] for k in default_resp["kpis"]}
-    assert "unique_patients" not in kpi_ids
+    from backend.app.services import dashboard_service
 
-    # Selecting an earlier dataset date updates KPIs and risk counts cleanly
-    earlier = default_resp["available_dates"][0]
-    filtered = client.get(
-        f"/api/dashboard?date={earlier}", headers=headers_by_role[Role.CLINICIAN]
-    ).json()
-    assert filtered["selected_date"] == earlier
-    assert filtered["risk_counts"]["selected_date"] == earlier
-    if filtered["risk_drivers"]:
+    client, headers_by_role = dashboard_env
+    synthetic_csv = Path(__file__).parent / "fixtures" / "synthetic_appointments.csv"
+    orig_csv = settings.RAW_CSV
+    orig_cache_key = dashboard_service._DATASET_CACHE.get("key")
+    orig_cache_payload = dashboard_service._DATASET_CACHE.get("payload")
+    using_synthetic = not Path(orig_csv).exists()
+    if using_synthetic:
+        settings.RAW_CSV = str(synthetic_csv)
+        dashboard_service._DATASET_CACHE["key"] = None
+        dashboard_service._DATASET_CACHE["payload"] = None
+    try:
+        # Default uses latest appointment date in dataset (not wall clock)
+        default_resp = client.get("/api/dashboard", headers=headers_by_role[Role.CLINICIAN]).json()
+        assert default_resp["selected_date"] == default_resp["available_dates"][-1]
+        assert len(default_resp["kpis"]) == 3
+        kpi_ids = {k["id"] for k in default_resp["kpis"]}
+        assert "unique_patients" not in kpi_ids
+
+        # Selecting an earlier dataset date updates KPIs, risk counts, and SHAP drivers cleanly
+        earlier = default_resp["available_dates"][0]
+        filtered = client.get(
+            f"/api/dashboard?date={earlier}", headers=headers_by_role[Role.CLINICIAN]
+        ).json()
+        assert filtered["selected_date"] == earlier
+        assert filtered["risk_counts"]["selected_date"] == earlier
+        assert filtered["risk_drivers"] is not None
         assert len(filtered["risk_drivers"]["drivers"]) > 0
+    finally:
+        if using_synthetic:
+            settings.RAW_CSV = orig_csv
+            dashboard_service._DATASET_CACHE["key"] = orig_cache_key
+            dashboard_service._DATASET_CACHE["payload"] = orig_cache_payload
 
 
 def test_updated_sidebar_and_route_permissions(dashboard_env) -> None:
@@ -258,3 +273,23 @@ def test_updated_sidebar_and_route_permissions(dashboard_env) -> None:
     assert client.get("/api/dataset/summary", headers=headers_by_role[Role.CLINICIAN]).status_code == 403
     assert client.get("/api/dataset/summary", headers=headers_by_role[Role.CARE_COORDINATOR]).status_code == 403
     assert Permission.LIMITATIONS_VIEW not in ROLE_PERMISSIONS[Role.FRONT_DESK]
+
+
+def test_clinician_shap_works_with_synthetic_fixture(
+    dashboard_env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.app.services import dashboard_service
+
+    synthetic_csv = Path(__file__).parent / "fixtures" / "synthetic_appointments.csv"
+    monkeypatch.setattr(settings, "RAW_CSV", str(synthetic_csv))
+    monkeypatch.setitem(dashboard_service._DATASET_CACHE, "key", None)
+    monkeypatch.setitem(dashboard_service._DATASET_CACHE, "payload", None)
+
+    client, headers_by_role = dashboard_env
+    resp = client.get("/api/dashboard", headers=headers_by_role[Role.CLINICIAN])
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body["available_dates"]) == 10
+    assert body["risk_counts"]["total"] == 4
+    assert body["risk_drivers"] is not None
+    assert len(body["risk_drivers"]["drivers"]) > 0

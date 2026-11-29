@@ -59,9 +59,11 @@ Missed medical appointments waste clinical capacity, delay patient care, and inf
 ## Dataset
 
 - **Source:** Kaggle — [Medical Appointment No Shows](https://www.kaggle.com/datasets/joniarroba/noshowappointments) (Vitória-ES, Brazil public health system; CC0 Public Domain). Raw CSV is excluded via `.gitignore`; see [data/README.md](data/README.md) for download instructions.
-- **Volume & Horizon:** `110,527` raw records (`110,521` after validation/cleaning) spanning appointment dates **`2016-04-29` to `2016-06-08`**.
-- **Class Balance:** Overall no-show rate **`20.2%`** (`22,319` missed vs. `88,208` attended in raw cohort).
-- **Preprocessing & Leakage-Safe Split:** Chronological sort by `AppointmentDate` & `AppointmentID`, removal of negative ages and retrograde booking dates (`ml/preprocessing.py`), and strictly chronological **train / validation / calibration / test** splitting so patient history features never peek into future visits.
+- **Volume & Reconciliation (`110,527` Raw vs. `110,521` Cleaned):**
+  - **`110,527` raw rows** (and `62,299` unique patient IDs, `22,319` no-shows / `88,208` attended = `20.1933%` -> `20.2%`): total records in `KaggleV2-May-2016.csv` and [reports/metrics/dataset_summary.json](reports/metrics/dataset_summary.json).
+  - **`6` invalid rows removed** by `load_and_validate()` ([ml/preprocessing.py](ml/preprocessing.py), recorded in [reports/metrics/data_quality.json](reports/metrics/data_quality.json)): **`5` retrograde-date rows** (`AppointmentDate < ScheduledDate` after UTC midnight normalization) + **`1` out-of-range age row** (`Age = -1`, outside `[0, 115]`); `0` duplicate `AppointmentID` rows and `0` invalid target/gender/flag rows.
+  - **`110,521` cleaned rows** (`62,298` unique patient IDs, `22,314` no-shows / `88,207` attended = `20.1898%` -> `20.2%`): used by the ML pipeline and chronological `AppointmentDate` splits (`54,889` train + `16,480` validation + `17,166` calibration + `21,986` test = `110,521`) spanning **`2016-04-29` to `2016-06-08`**.
+- **Preprocessing & Leakage-Safe Split:** Chronological sort by `AppointmentDate` & `ScheduledDay`, validation/filtering in `ml/preprocessing.py`, and strictly chronological **train / validation / calibration / test** splitting so patient history features never peek into future visits.
 
 ---
 
@@ -90,7 +92,21 @@ Missed medical appointments waste clinical capacity, delay patient care, and inf
 | **Brier Score** | **0.1332** | Improved from `0.2127` uncalibrated (`-37.4%`) |
 | **Threshold** | **0.15** | Cost-sensitive cutoff (`TP=3564`, `TN=8586`, `FP=9330`, `FN=506`) |
 
-> **Honest Limitations:** Results above were generated in `--quick` training mode (subsampled training for fast demonstration). Precision is intentionally low (`27.6%`) because missing a true no-show is weighted 5× more heavily than sending an extra reminder (`9,330` false positives vs. `506` missed no-shows). Full details across all 14 models and 8 ablation stages (`A`–`H`) appear in [docs/FINAL_EVALUATION_REPORT.md](docs/FINAL_EVALUATION_REPORT.md).
+> **Training Mode & Provenance:** Every reported metric in `reports/metrics/` (`final_metrics.json`, `model_comparison.csv`, `ablation.csv`, `fairness.csv`) and `models/artifacts/care_model.joblib` was produced in **`--quick` mode** (`mode = "quick"`) on **all `110,521` cleaned rows** (no row subsampling; `54,889` train / `16,480` val / `17,166` cal / `21,986` test) using `100` estimators per boosted/tree model and `max_iter=200` for MLP (vs. `300–500` estimators and `max_iter=500` in full mode) during the **`2026-11-28 04:19 UTC`** training run (dataset SHA-256 prefix `23caf657c698`, committed in `e43d093`). Precision is intentionally low (`27.6%`) because missing a true no-show is weighted 5× more heavily than sending an extra reminder (`9,330` false positives vs. `506` missed no-shows). Full details across all 14 models and 8 ablation stages (`A`–`H`) appear in [docs/FINAL_EVALUATION_REPORT.md](docs/FINAL_EVALUATION_REPORT.md).
+
+### Risk Bands vs. `0.15` Decision Threshold (and Proposed Alignment)
+
+- **Why a `0.22` probability is currently labeled `"Low"` yet `predicted_noshow = True`:**
+  Isotonic calibration maps scores onto the true cohort prevalence scale (`~20.2%` baseline no-show rate). Under `fn_cost = 5.0` and `fp_cost = 1.0`, cost-sensitive threshold optimization sets the binary decision boundary at **`0.15`**, whereas `_risk_category()` in [ml/predict.py](ml/predict.py) and risk-tier counts in [dashboard_service.py](backend/app/services/dashboard_service.py) currently use fixed `0.25`-step cutoffs (`< 0.25` Low, `0.25–0.50` Moderate, `0.50–0.75` High, `>= 0.75` Very High). Consequently, an appointment with `prob_calibrated = 0.2204` crosses `0.15` (`predicted_noshow = True`, `"Appointment confirmation request"`), yet falls below `0.25` (`risk_category = "Low"`), and `_intervention()`'s `elif prob >= 0.25` `"Routine reminder"` branch in `ml/predict.py` is unreachable while `threshold = 0.15`.
+- **Proposed threshold-aligned risk bands (for a future UI/label update — model unchanged, no retrain required):**
+  Align the `Low` boundary directly to the decision threshold `T = 0.15` so every `predicted_noshow = True` row carries an elevated outreach tier (`care_model.joblib` probabilities and current production behavior are intentionally left unchanged):
+
+| Calibrated Probability (`p`) | Current Label (`ml/predict.py`) | Proposed Threshold-Aligned Band | `predicted_noshow` (`T = 0.15`) | Suggested Outreach Tier |
+|---|---|---|---|---|
+| `p < 0.15` | `Low` | **Low Risk** | `False` | Routine workflow / no extra outreach |
+| `0.15 <= p < 0.30` | `Low` (`< 0.25`) / `Moderate` | **Elevated (Moderate-Low)** | `True` | SMS / confirmation request (matches `T = 0.15`) |
+| `0.30 <= p < 0.50` | `Moderate` | **High Risk** | `True` | Two-way confirmation / coordinator queue |
+| `p >= 0.50` | `High` (`0.50–0.75`) / `Very High` | **Very High Risk** | `True` | Direct follow-up phone call (with human review) |
 
 ---
 
@@ -243,7 +259,7 @@ npm run build
 
 Observed results:
 - **Ruff:** `0` errors across `ml/`, `backend/`, `scripts/`, `tests/`, `alembic/`
-- **Pytest:** `266 passed, 2 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally; `test_postgres_migrations_and_auth_crud` skips locally without `TEST_POSTGRES_URL` and runs in CI `postgres-tests`)
+- **Pytest:** `267 passed, 2 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally; `test_postgres_migrations_and_auth_crud` skips locally without `TEST_POSTGRES_URL` and runs in CI `postgres-tests`; `test_preprocessing.py` and the clinician SHAP test fall back to `tests/fixtures/synthetic_appointments.csv` when `data/raw/` is absent)
 - **Vitest:** `7` files, `35 passed`
 - **Production Build:** `tsc -b && vite build` passed (`0` errors)
 

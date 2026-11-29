@@ -110,7 +110,7 @@
 
 | Item | Status | Notes |
 |------|--------|-------|
-| Training mode was `--quick` | Minor | Full training (`python -m ml.train --csv data/...`) would produce stronger models. Quick mode subsamples to demonstrate pipeline. |
+| Training mode was `--quick` | Minor | Trains on all `110,521` cleaned rows with reduced estimators (`100` vs. `300–500` in full mode, `MLP max_iter=200` vs. `500`, without Optuna). Full training (`python -m ml.train --csv data/...`) can further refine hyperparameters. |
 | Stacking ensemble recall = 7.1% | Expected | At default threshold=0.5, Stacking is conservative. With threshold=0.15 (cost-sensitive), other metrics improve. |
 | `httpx` deprecation warning | Minor | FastAPI TestClient recommends `httpx2`. Not blocking. |
 | PDF report generation | Not done | ReportLab installed; endpoint could be added. |

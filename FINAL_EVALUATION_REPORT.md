@@ -2,8 +2,8 @@
 
 > **Product:** SlotWise (*Predict. Prevent. Optimize.*) — CARE Methodology
 > **Developer:** Akshay Kountesh Tolem
-> **Dataset:** KaggleV2-May-2016.csv · 110,521 appointments · Brazil, 2016
-> **Training mode:** Quick (subsampled) — full training will improve metrics
+> **Dataset:** KaggleV2-May-2016.csv · 110,527 raw / 110,521 cleaned appointments · Brazil, 2016
+> **Training mode & run:** `--quick` mode (`100` estimators vs. `300–500` in full mode, trained on all `110,521` cleaned rows; run `2026-11-28 04:19 UTC`, commit `e43d093`)
 > **Date:** November 2026
 
 ---
@@ -28,16 +28,17 @@
 
 | Statistic | Value |
 |-----------|-------|
-| Total rows | 110,521 |
-| No-show rate | 20.2% |
-| Dataset fingerprint | 23caf657c698 |
+| Raw CSV rows (`dataset_summary.json`) | 110,527 (`62,299` unique patients, `22,319` no-shows, `20.19%`) |
+| Cleaned rows (`data_quality.json`) | 110,521 (`62,298` unique patients, `22,314` no-shows, `20.19%`) |
+| Rows removed by validation | 6 (`5` retrograde-date rows where `AppointmentDate < ScheduledDate` + `1` invalid-age row `Age = -1` outside `[0, 115]`) |
+| Dataset fingerprint | `23caf657c698` |
 | Training split | 54,889 rows |
 | Validation split | 16,480 rows |
 | Calibration split | 17,166 rows |
 | Test split | 21,986 rows |
-| Split strategy | Chronological by ScheduledDay |
+| Split strategy | Chronological by `AppointmentDate` |
 
-**Data quality:** No missing values in original dataset. 2,037 retrograde-date records filtered. Gender encoded (F=1, M=0). Ages clipped to [0, 115].
+**Data quality:** `0` missing values, `0` duplicate `AppointmentID` rows, and `0` invalid target/gender/flag rows in the raw dataset; `5` retrograde-date rows and `1` negative-age row (`Age = -1`) were removed by `load_and_validate()` (`110,527 - 6 = 110,521`). Gender encoded (`F=1`, `M=0`). Ages validated in `[0, 115]`.
 
 ---
 
@@ -106,6 +107,10 @@ Actual No-Show (N=4070)    506 (FN)       3,564 (TP)
 | After isotonic calibration | 0.1332 | **-37.4%** |
 
 Calibration method: Isotonic Regression, fit on the held-out calibration split (17,166 samples), evaluated on the separate test split. This prevents optimistic calibration estimates.
+
+### 5B. Risk Bands vs. `0.15` Decision Threshold (and Proposed Alignment)
+
+Because isotonic calibration brings predicted probabilities onto the true `20.2%` baseline no-show rate, the cost-sensitive cutoff (`fn_cost = 5`, `fp_cost = 1`) lands at `0.15`, while `ml/predict.py` (`_risk_category`) and `dashboard_service.py` still bin labels at `< 0.25` (Low), `0.25–0.50` (Moderate), `0.50–0.75` (High), and `>= 0.75` (Very High). As a result, a score of `0.2204` predicts `predicted_noshow = True` (`>= 0.15`) yet renders `"Low"` (`< 0.25`). Without retraining or changing `care_model.joblib`, aligning future UI bands to `T = 0.15` resolves this UX mismatch: `p < 0.15` (**Low** / `predicted_noshow = False`), `0.15 <= p < 0.30` (**Elevated** / confirmation request), `0.30 <= p < 0.50` (**High** / coordinator review), and `p >= 0.50` (**Very High** / phone follow-up).
 
 ---
 
@@ -227,7 +232,7 @@ Remaining warning: FastAPI TestClient / httpx2 deprecation (not project code).
 
 ## 12. Known Limitations
 
-1. **Quick training mode** — subsampled for demonstration. Full training (`python -m ml.train`) produces better-calibrated results.
+1. **Quick training mode** — uses all `110,521` cleaned rows with reduced estimators (`100` vs. `300–500` in full mode, `MLP max_iter=200` vs. `500`, without Optuna tuning). Running full mode (`python -m ml.train`) may improve convergence.
 2. **Domain specificity** — trained on Brazilian public healthcare 2016; needs retraining for other contexts.
 3. **Missing features** — weather, travel distance, appointment type, actual reminder delivery would improve predictions.
 4. **Precision at 27.6%** — by design (threshold=0.15 for high recall). Adjustable trade-off.

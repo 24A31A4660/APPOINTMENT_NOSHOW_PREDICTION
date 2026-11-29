@@ -18,10 +18,10 @@ A: 20.2% no-show rate. So roughly 1 in 5 patients misses their appointment. This
 A: PR-AUC (Precision-Recall Area Under Curve) is more informative when the positive class is rare. ROC-AUC is optimistic under imbalance because it accounts for true negatives (the dominant class). PR-AUC focuses on how well the model identifies the minority class (no-shows). A dummy classifier achieves ROC-AUC=0.5 but only PR-AUC≈0.202 (the base rate), providing a natural baseline.
 
 **Q4. What data quality issues did you find?**
-A: Several: (1) 2,037 negative-age appointments (ages < 0) — excluded from analysis after validation; (2) appointments where the scheduled day was after the appointment day (retrograde dates) — these were filtered; (3) duplicate appointment IDs; (4) the original dataset spelling "Handcap" (should be "Handicap") and "Hipertension" — preserved as-is for consistency with feature naming. No missing values in the original dataset.
+A: In the `110,527` raw records (`KaggleV2-May-2016.csv`): (1) `5` retrograde-date rows where `AppointmentDate < ScheduledDate`; (2) `1` out-of-range age row (`Age = -1`, outside `[0, 115]`) — those `6` rows are removed by `load_and_validate()` (`110,527 -> 110,521`); (3) `0` duplicate `AppointmentID` rows and `0` missing/invalid flag rows; (4) original dataset spellings `"Handcap"` and `"Hipertension"` are preserved for schema consistency.
 
 **Q5. How did you split the data?**
-A: Chronologically by `ScheduledDay` to simulate real deployment: train (50%) → val (15%) → calibration (15.5%) → test (19.9%). This prevents temporal leakage. Shuffled random splits would inflate metrics because future appointment patterns would leak into training.
+A: Chronologically by `AppointmentDate` to prevent temporal leakage: train (`54,889`) → val (`16,480`) → calibration (`17,166`) → test (`21,986`), totaling all `110,521` cleaned appointments. Shuffled random splits would leak future patient visit patterns into training.
 
 ---
 
