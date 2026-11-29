@@ -2,9 +2,11 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import AppLayout from './layouts/AppLayout';
 import ProtectedRoute from './components/ProtectedRoute';
 import CustomCursor from './components/CustomCursor';
+import ColdStartBanner from './components/ColdStartBanner';
 import { useAuth } from './contexts/AuthContext';
 import { ROUTE_PERMISSION_BY_PATH } from './config/permissions';
 import Login from './pages/Login';
+import Signup from './pages/Signup';
 import Dashboard from './pages/Dashboard';
 import DatasetIntelligence from './pages/DatasetIntelligence';
 import AppointmentManagement from './pages/AppointmentManagement';
@@ -52,12 +54,22 @@ function LoginRoute() {
   return <Login />;
 }
 
+function SignupRoute() {
+  const { isAuthenticated } = useAuth();
+  if (isAuthenticated) {
+    return <Navigate to="/" replace />;
+  }
+  return <Signup />;
+}
+
 export default function App() {
   return (
     <>
       <CustomCursor />
+      <ColdStartBanner />
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
+        <Route path="/signup" element={<SignupRoute />} />
         <Route
           path="/"
           element={
