@@ -132,8 +132,7 @@ def chronological_split(
     Split by unique appointment dates into train/val/calibration/test sets.
     Returns dict of index arrays.
     """
-    dates = df["AppointmentDate"].unique()
-    dates.sort()
+    dates = pd.DatetimeIndex(df["AppointmentDate"].unique()).sort_values()
     n = len(dates)
     q_train, q_val, q_cal, q_test = quantiles
 
