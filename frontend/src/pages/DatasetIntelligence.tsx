@@ -14,15 +14,6 @@ export default function DatasetIntelligence() {
 
   const d = data as any;
 
-  const Row = ({ label, value }: { label: string; value: unknown }) => (
-    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid rgba(37,152,208,0.07)' }}>
-      <span style={{ fontSize: '0.8rem', color: '#6B7772' }}>{label}</span>
-      <span style={{ fontSize: '0.84rem', fontWeight: 600, color: '#15231D', maxWidth: '55%', textAlign: 'right', wordBreak: 'break-all' }}>
-        {String(value ?? '—')}
-      </span>
-    </div>
-  );
-
   return (
     <div>
       <PageHeader
@@ -96,6 +87,17 @@ export default function DatasetIntelligence() {
           )}
         </Card>
       </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '7px 0', borderBottom: '1px solid rgba(37,152,208,0.07)' }}>
+      <span style={{ fontSize: '0.8rem', color: '#6B7772' }}>{label}</span>
+      <span style={{ fontSize: '0.84rem', fontWeight: 600, color: '#15231D', maxWidth: '55%', textAlign: 'right', wordBreak: 'break-all' }}>
+        {String(value ?? '—')}
+      </span>
     </div>
   );
 }
