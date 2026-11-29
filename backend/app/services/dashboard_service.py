@@ -3,7 +3,10 @@ backend/app/services/dashboard_service.py — Role-filtered real dashboard paylo
 
 Single source of truth mapping each RBAC Role to its allowed dashboard widgets
 and strictly omitting any fields outside that role's permission scope.
-All numbers derive from real CSV, SQLite, and model evaluation artifacts.
+Numbers derive from precomputed JSON/CSV artifacts, SQLite/Postgres, and the
+model joblib.  The raw Kaggle CSV is NOT required at runtime: admin and viewer
+KPI cards fall back to ``reports/metrics/dataset_summary.json`` (committed,
+aggregates only, no patient rows) when the CSV is absent.
 """
 from __future__ import annotations
 
@@ -73,6 +76,24 @@ _DATASET_CACHE: dict[str, Any] = {"key": None, "payload": None}
 _SHAP_CACHE: dict[tuple[Any, str], list[dict[str, Any]]] = {}
 
 
+def _read_dataset_summary() -> dict[str, Any] | None:
+    """Read the precomputed aggregate summary (no patient rows).
+
+    This is committed to the repo as ``reports/metrics/dataset_summary.json``
+    and allows admin/viewer KPI cards to display cohort statistics even when
+    ``data/raw/KaggleV2-May-2016.csv`` is not present on the server.
+    """
+    path = settings.metrics_dir / "dataset_summary.json"
+    if not path.exists():
+        return None
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not read dataset_summary.json: %s", exc)
+        return None
+
+
 def _file_mtime(path: Path) -> float | None:
     try:
         return path.stat().st_mtime if path.exists() else None
@@ -94,7 +115,27 @@ def _get_scored_dataset() -> dict[str, Any]:
         return _DATASET_CACHE["payload"]
 
     if not csv_path.exists():
-        payload = {"available": False, "error": "Dataset CSV not found", "available_dates": []}
+        # Fallback: populate raw_stats from the committed precomputed summary
+        # so admin/viewer KPI cards still work without the raw CSV.
+        summary = _read_dataset_summary()
+        raw_stats_fallback: dict[str, Any] | None = None
+        if summary:
+            raw_stats_fallback = {
+                "total_appointments": summary.get("total_appointments"),
+                "unique_patients": summary.get("unique_patients"),
+                "noshow_count": summary.get("noshow_count"),
+                "show_count": summary.get("show_count"),
+                "noshow_rate": summary.get("noshow_rate"),
+                "date_range": summary.get("date_range", {}),
+                "dataset_fingerprint": "precomputed",
+                "source": "dataset_summary.json (CSV absent)",
+            }
+        payload = {
+            "available": False,
+            "error": "Dataset CSV not found",
+            "available_dates": [],
+            "raw_stats": raw_stats_fallback,
+        }
         _DATASET_CACHE["key"] = cache_key
         _DATASET_CACHE["payload"] = payload
         return payload
@@ -183,12 +224,41 @@ def _read_model_metrics() -> dict[str, Any] | None:
 
 
 def _read_risk_distribution() -> dict[str, Any] | None:
-    """Compute real Low / Moderate / High calibrated counts from test_predictions.csv."""
+    """Read Low / Moderate / High risk counts from the aggregated test_predictions.csv.
+
+    The file now stores a probability histogram + summary counts (no patient rows).
+    Columns: bin_lo, bin_hi, count, dataset, total_rows, n_positive, n_negative,
+             risk_low, risk_moderate, risk_high, tp, fp, tn, fn
+    Falls back gracefully if the file uses the old per-row format.
+    """
     pred_path = settings.metrics_dir / "test_predictions.csv"
     if not pred_path.exists():
         return None
     df = pd.read_csv(pred_path)
-    if "prob_calibrated" not in df.columns or len(df) == 0:
+    if df.empty:
+        return None
+
+    # New aggregated format — read the summary columns from row 0
+    if "risk_low" in df.columns:
+        row0 = df.iloc[0]
+        low = int(row0.get("risk_low", 0) or 0)
+        moderate = int(row0.get("risk_moderate", 0) or 0)
+        high = int(row0.get("risk_high", 0) or 0)
+        total = int(row0.get("total_rows", low + moderate + high) or low + moderate + high)
+        if total == 0:
+            return None
+        return {
+            "total": total,
+            "source": "Evaluated test set predictions (isotonic calibrated)",
+            "buckets": [
+                {"label": "Low Risk", "key": "low", "count": low, "pct": round(low / total * 100, 1)},
+                {"label": "Moderate Risk", "key": "moderate", "count": moderate, "pct": round(moderate / total * 100, 1)},
+                {"label": "High Risk", "key": "high", "count": high, "pct": round(high / total * 100, 1)},
+            ],
+        }
+
+    # Legacy per-row format (backward compat — not used in production)
+    if "prob_calibrated" not in df.columns:
         return None
     probs = df["prob_calibrated"].astype(float)
     low = int((probs < 0.25).sum())

@@ -4,16 +4,24 @@ backend/app/api/auth.py — Authentication endpoints: login, me, user management
 from __future__ import annotations
 
 import logging
+import re
+import secrets
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.auth import database as auth_db
+from backend.app.auth.database import (
+    create_pending_signup as db_create_pending_signup,
+)
 from backend.app.auth.database import (
     create_user as db_create_user,
 )
 from backend.app.auth.database import (
+    get_user_by_email,
+    get_user_by_id,
     get_user_by_username,
     write_audit,
 )
@@ -29,11 +37,17 @@ from backend.app.auth.security import (
     JWT_EXPIRY_MINUTES,
     JWT_REMEMBER_EXPIRY_MINUTES,
     check_rate_limit,
+    check_signup_rate_limit,
     create_access_token,
+    get_client_ip,
     hash_password,
     record_login_attempt,
+    record_signup_attempt,
     reset_all_rate_limits,
     reset_rate_limit,
+    validate_email,
+    validate_password_strength,
+    verify_google_id_token,
     verify_password,
 )
 from backend.app.core.env import get_clean_env
@@ -67,16 +81,47 @@ class DemoLoginRequest(BaseModel):
     remember_me: bool = False
 
 
+class GoogleAuthRequest(BaseModel):
+    credential: str = Field(..., min_length=10, max_length=8192)
+    remember_me: bool = False
+
+
 class LoginResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: dict
 
 
+SIGNUP_GENERIC_MESSAGE = "If this email can be registered, your request has been received."
+
+REQUESTED_ROLE_ALIASES: dict[str, Role] = {
+    "clinician": Role.CLINICIAN,
+    "coordinator": Role.CARE_COORDINATOR,
+    "care_coordinator": Role.CARE_COORDINATOR,
+    "frontdesk": Role.FRONT_DESK,
+    "front_desk": Role.FRONT_DESK,
+    "analyst": Role.ANALYST,
+    "viewer": Role.VIEWER,
+}
+
+
+class SignupRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    full_name: str = Field(..., min_length=2, max_length=120)
+    email: str = Field(..., min_length=5, max_length=254)
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_.-]+$")
+    password: str = Field(..., min_length=1, max_length=200)
+    requested_role: str = Field(...)
+    website: str = Field(default="", max_length=200)
+
+
 class UserCreateRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9_]+$")
     password: str = Field(..., min_length=8, max_length=200)
     role: str = Field(...)
+    full_name: str = Field(default="", max_length=120)
+    email: str | None = Field(default=None, max_length=254)
 
 
 class UserUpdateRequest(BaseModel):
@@ -98,12 +143,34 @@ def _enforce_login_rate_limit(username: str, client_ip: str) -> None:
 def _issue_login_response(
     user: dict, remember_me: bool, client_ip: str, action: str = "login_success"
 ) -> dict[str, Any]:
-    if not user.get("is_active"):
-        logger.warning("Login denied: account deactivated username=%r", user["username"])
+    user_status = user.get("status", "active" if user.get("is_active") else "suspended")
+    if user_status == "pending":
+        logger.info("Login blocked (pending approval) username=%r", user["username"])
+        write_audit(user["id"], user["username"], "login_blocked_pending", outcome="denied", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account is awaiting admin approval.",
+        )
+    if user_status == "rejected":
+        logger.info("Login blocked (rejected) username=%r", user["username"])
+        write_audit(user["id"], user["username"], "login_blocked_rejected", outcome="denied", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your registration request was not approved.",
+        )
+    if user_status == "suspended" or not user.get("is_active"):
+        logger.warning("Login denied: account suspended/deactivated username=%r", user["username"])
         write_audit(user["id"], user["username"], "login_inactive", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
+        )
+    if not user.get("role"):
+        logger.warning("Login blocked (no assigned role) username=%r", user["username"])
+        write_audit(user["id"], user["username"], "login_blocked_pending", outcome="denied", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account is awaiting admin approval.",
         )
 
     reset_rate_limit(client_ip)
@@ -133,7 +200,7 @@ def _issue_login_response(
 
 @router.post("/auth/login")
 def login(req: LoginRequest, request: Request) -> dict[str, Any]:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     _enforce_login_rate_limit(req.username, client_ip)
 
     user = get_user_by_username(req.username)
@@ -170,7 +237,7 @@ def demo_login(req: DemoLoginRequest, request: Request) -> dict[str, Any]:
             detail="Demo quick login is disabled",
         )
 
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = get_client_ip(request)
     _enforce_login_rate_limit(req.username, client_ip)
 
     env_var = DEMO_PASSWORD_ENV_BY_USERNAME.get(req.username)
@@ -197,6 +264,193 @@ def demo_login(req: DemoLoginRequest, request: Request) -> dict[str, Any]:
         )
 
     return _issue_login_response(user, req.remember_me, client_ip, action="demo_login_success")
+
+
+# ── Self-registration (pending admin approval) ─────────────────────────
+
+@router.post("/auth/signup", status_code=status.HTTP_202_ACCEPTED)
+def signup(req: SignupRequest, request: Request) -> dict[str, str]:
+    """
+    Create a pending account awaiting admin approval.
+    Never grants a role/permissions directly and returns a uniform generic response
+    to prevent account enumeration.
+    """
+    client_ip = get_client_ip(request)
+
+    # Honeypot trap — bots that populate the hidden field get the same generic response
+    if req.website.strip():
+        logger.warning("Signup honeypot triggered from ip=%s", client_ip)
+        write_audit(None, None, "signup_honeypot_blocked", outcome="denied", ip_address=client_ip)
+        return {"message": SIGNUP_GENERIC_MESSAGE, "status": "pending"}
+
+    try:
+        clean_email = validate_email(req.email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    clean_full_name = req.full_name.strip()
+    if len(clean_full_name) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Please enter your full name (at least 2 characters).",
+        )
+
+    clean_username = req.username.strip()
+    role_key = req.requested_role.strip().lower()
+    if role_key == Role.ADMIN.value:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Admin role cannot be requested during self-registration.",
+        )
+    mapped_role = REQUESTED_ROLE_ALIASES.get(role_key)
+    if mapped_role is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Requested role must be one of: clinician, coordinator, frontdesk, analyst, viewer.",
+        )
+
+    try:
+        validate_password_strength(req.password, username=clean_username, email=clean_email)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
+
+    if not check_signup_rate_limit(client_ip, clean_email):
+        logger.warning("Signup rate-limited ip=%s", client_ip)
+        write_audit(None, clean_username, "signup_rate_limited", outcome="denied", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many registration attempts. Please try again later.",
+        )
+    record_signup_attempt(client_ip, clean_email)
+
+    existing_user = get_user_by_username(clean_username)
+    existing_email = get_user_by_email(clean_email)
+    if existing_user or existing_email:
+        logger.info("Duplicate signup attempt ignored (ip=%s)", client_ip)
+        write_audit(
+            None,
+            clean_username,
+            "signup_duplicate_ignored",
+            outcome="ignored",
+            detail="duplicate_username_or_email",
+            ip_address=client_ip,
+        )
+        return {"message": SIGNUP_GENERIC_MESSAGE, "status": "pending"}
+
+    created = db_create_pending_signup(
+        username=clean_username,
+        email=clean_email,
+        full_name=clean_full_name,
+        password_hash=hash_password(req.password),
+        requested_role=mapped_role.value,
+    )
+    write_audit(
+        created["id"],
+        created["username"],
+        "signup_requested",
+        resource=f"user:{created['id']}",
+        outcome="success",
+        detail=f"requested_role={mapped_role.value}",
+        ip_address=client_ip,
+    )
+    return {"message": SIGNUP_GENERIC_MESSAGE, "status": "pending"}
+
+
+# ── Google Identity Services Sign-In ──────────────────────────────────
+
+def _derive_google_username(email: str) -> str:
+    local = email.split("@", 1)[0]
+    cleaned = re.sub(r"[^a-zA-Z0-9_.-]+", "_", local).strip("._-") or "google_user"
+    base = cleaned[:40]
+    if len(base) < 3:
+        base = f"{base}_user"
+    candidate = base
+    suffix = 1
+    while get_user_by_username(candidate) is not None:
+        candidate = f"{base[:34]}_{suffix}"
+        suffix += 1
+    return candidate
+
+
+@router.post("/auth/google")
+def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
+    """
+    Verify a Google Identity Services ID token on the backend and enforce local RBAC:
+    - Registered active users sign in using their DB role (never trusting Google for authz).
+    - Pending/rejected/suspended users remain blocked with lifecycle messages.
+    - Unregistered verified emails create a pending approval request and never receive a token.
+    """
+    client_ip = get_client_ip(request)
+    _enforce_login_rate_limit("google", client_ip)
+
+    expected_client_id = (get_clean_env("GOOGLE_CLIENT_ID", "") or "").strip()
+    if not expected_client_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Google sign-in is not configured on the server.",
+        )
+
+    try:
+        idinfo = verify_google_id_token(req.credential, expected_client_id)
+    except ValueError as exc:
+        logger.warning("Google ID token verification failed from ip=%s", client_ip)
+        write_audit(None, None, "google_login_failed", outcome="failure", detail="invalid_id_token", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid Google credential",
+        ) from exc
+
+    raw_email = str(idinfo.get("email") or "").strip().lower()
+    if idinfo.get("email_verified") is not True or not raw_email:
+        write_audit(None, None, "google_login_failed", outcome="denied", detail="unverified_email", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Google email address must be verified.",
+        )
+
+    existing_user = get_user_by_email(raw_email)
+    if existing_user is not None:
+        return _issue_login_response(
+            existing_user,
+            req.remember_me,
+            client_ip,
+            action="google_login_success",
+        )
+
+    if not check_signup_rate_limit(client_ip, raw_email):
+        logger.warning("Google signup rate-limited ip=%s", client_ip)
+        write_audit(None, None, "signup_rate_limited", outcome="denied", detail="source=google", ip_address=client_ip)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many registration attempts. Please try again later.",
+        )
+    record_signup_attempt(client_ip, raw_email)
+
+    derived_username = _derive_google_username(raw_email)
+    display_name = str(idinfo.get("name") or derived_username).strip()[:120]
+    created = db_create_pending_signup(
+        username=derived_username,
+        email=raw_email,
+        full_name=display_name,
+        password_hash=hash_password(secrets.token_urlsafe(32)),
+        requested_role=Role.VIEWER.value,
+    )
+    write_audit(
+        created["id"],
+        created["username"],
+        "signup_requested",
+        resource=f"user:{created['id']}",
+        outcome="success",
+        detail="source=google",
+        ip_address=client_ip,
+    )
+    return JSONResponse(
+        status_code=status.HTTP_202_ACCEPTED,
+        content={
+            "status": "pending",
+            "message": "Your account is awaiting admin approval.",
+        },
+    )
 
 
 # ── Current user ───────────────────────────────────────────────────────
@@ -262,6 +516,15 @@ def update_user_endpoint(
         valid_roles = {r.value for r in Role}
         if req.role not in valid_roles:
             raise HTTPException(status_code=400, detail=f"Invalid role. Must be one of: {sorted(valid_roles)}")
+
+    target_user = get_user_by_id(user_id)
+    if target_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if req.is_active is True and not (req.role or target_user.get("role")):
+        raise HTTPException(
+            status_code=400,
+            detail="Pending or rejected accounts without a role must be approved with an assigned role.",
+        )
 
     is_active_int = int(req.is_active) if req.is_active is not None else None
     updated = db_update_user(user_id, role=req.role, is_active=is_active_int)

@@ -1,0 +1,51 @@
+services:
+  - type: web
+    name: slotwise-api
+    runtime: python
+    region: singapore
+    plan: free
+    buildCommand: pip install -r requirements-api.txt -r requirements-ml.txt
+    startCommand: alembic upgrade head && gunicorn backend.main:app -k uvicorn.workers.UvicornWorker --workers 1 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.13.17"
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: slotwise-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        value: https://slotwise.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: ^https://slotwise(-[a-z0-9-]+)?\.vercel\.app$
+      - key: FORWARDED_ALLOW_IPS
+        value: "*"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: ENABLE_DEMO_QUICK_LOGIN
+        value: "false"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      # Optional — set manually in Render dashboard to bootstrap first admin without Shell:
+      # - key: ADMIN_BOOTSTRAP_USERNAME
+      #   sync: false
+      # - key: ADMIN_BOOTSTRAP_PASSWORD
+      #   sync: false
+      # - key: ADMIN_BOOTSTRAP_EMAIL
+      #   sync: false
+      # Optional — set manually in Render dashboard if Google Sign-In is enabled:
+      # - key: GOOGLE_CLIENT_ID
+      #   sync: false
+
+databases:
+  - name: slotwise-db
+    plan: free
+    region: singapore
+    databaseName: slotwise
+    user: slotwise

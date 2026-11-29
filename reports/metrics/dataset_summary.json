@@ -1,0 +1,115 @@
+{
+  "generated_at": "2026-11-29T08:15:58Z",
+  "source": "Kaggle Medical Appointment No Shows (KaggleV2-May-2016.csv)",
+  "licence": "CC0 Public Domain \u2014 aggregates only, no patient rows committed",
+  "total_appointments": 110527,
+  "unique_patients": 62299,
+  "noshow_count": 22319,
+  "show_count": 88208,
+  "noshow_rate": 0.201933,
+  "date_range": {
+    "appointment_min": "2016-04-29",
+    "appointment_max": "2016-06-08"
+  },
+  "age_stats": {
+    "mean": 37.09,
+    "median": 37.0,
+    "min": -1,
+    "max": 115,
+    "distribution_by_group": {
+      "0-9": 17475,
+      "10-17": 9904,
+      "18-29": 16731,
+      "30-44": 22022,
+      "45-59": 23221,
+      "60-79": 17810,
+      "80+": 3363
+    }
+  },
+  "gender_distribution": {
+    "F": 71840,
+    "M": 38687
+  },
+  "weekday_appointment_counts": {
+    "Friday": 19019,
+    "Monday": 22715,
+    "Saturday": 39,
+    "Thursday": 17247,
+    "Tuesday": 25640,
+    "Wednesday": 25867
+  },
+  "waiting_days": {
+    "mean": 9.53,
+    "median": 3.0,
+    "p25": 0.0,
+    "p75": 14.0
+  },
+  "noshow_by_condition": {
+    "Scholarship": {
+      "noshow_rate": {
+        "0": 0.19807,
+        "1": 0.23736
+      },
+      "count": {
+        "0": 99666,
+        "1": 10861
+      }
+    },
+    "Hipertension": {
+      "noshow_rate": {
+        "0": 0.20904,
+        "1": 0.17302
+      },
+      "count": {
+        "0": 88726,
+        "1": 21801
+      }
+    },
+    "Diabetes": {
+      "noshow_rate": {
+        "0": 0.20363,
+        "1": 0.18003
+      },
+      "count": {
+        "0": 102584,
+        "1": 7943
+      }
+    },
+    "Alcoholism": {
+      "noshow_rate": {
+        "0": 0.20195,
+        "1": 0.20149
+      },
+      "count": {
+        "0": 107167,
+        "1": 3360
+      }
+    },
+    "Handcap": {
+      "noshow_rate": {
+        "0": 0.20235,
+        "1": 0.17924,
+        "2": 0.20219,
+        "3": 0.23077,
+        "4": 0.33333
+      },
+      "count": {
+        "0": 108286,
+        "1": 2042,
+        "2": 183,
+        "3": 13,
+        "4": 3
+      }
+    },
+    "SMS_received": {
+      "noshow_rate": {
+        "0": 0.16703,
+        "1": 0.27575
+      },
+      "count": {
+        "0": 75045,
+        "1": 35482
+      }
+    }
+  }
+}

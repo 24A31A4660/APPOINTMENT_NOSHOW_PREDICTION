@@ -6,10 +6,15 @@ Secrets MUST come from environment variables.  Never hardcode them.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import jwt
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
 from passlib.context import CryptContext
 
 from backend.app.core.env import get_clean_env, load_project_env
@@ -28,6 +33,62 @@ def hash_password(plain: str) -> str:
 
 def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
+
+
+EMAIL_PATTERN = re.compile(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$")
+
+COMMON_PASSWORDS: frozenset[str] = frozenset({
+    "1234567890",
+    "0123456789",
+    "1111111111",
+    "0000000000",
+    "123456789012",
+    "password123",
+    "password1234",
+    "password!123",
+    "passw0rd123",
+    "qwerty1234",
+    "qwerty12345",
+    "qwertyuiop",
+    "abcdefghij",
+    "admin12345",
+    "admin123456",
+    "welcome123",
+    "welcome1234",
+    "letmein123",
+    "changeme123",
+    "iloveyou12",
+    "slotwise123",
+    "healthcare1",
+    "appointment",
+})
+
+
+def validate_email(email: str) -> str:
+    """Normalize and validate an email address."""
+    cleaned = email.strip().lower()
+    if not cleaned or len(cleaned) > 254 or not EMAIL_PATTERN.match(cleaned):
+        raise ValueError("Please provide a valid email address.")
+    return cleaned
+
+
+def validate_password_strength(
+    password: str,
+    username: str | None = None,
+    email: str | None = None,
+) -> None:
+    """Enforce self-signup password rules (min 10 chars, not in common list)."""
+    if len(password) < 10:
+        raise ValueError("Password must be at least 10 characters long.")
+    if len(password) > 200:
+        raise ValueError("Password must be at most 200 characters long.")
+    normalized = password.strip().lower()
+    if normalized in COMMON_PASSWORDS:
+        raise ValueError("This password is too common. Choose a stronger password.")
+    if username and normalized == username.strip().lower():
+        raise ValueError("Password cannot match your username.")
+    if email and "@" in email and normalized == email.strip().lower().split("@", 1)[0]:
+        raise ValueError("Password cannot match your email name.")
 
 
 # ── JWT ────────────────────────────────────────────────────────────────
@@ -97,8 +158,71 @@ def reset_rate_limit(key: str):
     _login_attempts.pop(key, None)
 
 
+_signup_ip_attempts: dict[str, list[float]] = {}
+_signup_email_attempts: dict[str, list[float]] = {}
+SIGNUP_RATE_LIMIT_WINDOW = 900  # 15 minutes
+SIGNUP_IP_RATE_LIMIT_MAX = 10
+SIGNUP_EMAIL_RATE_LIMIT_MAX = 5
+
+
+def _prune_attempts(store: dict[str, list[float]], key: str, window: int) -> list[float]:
+    now = time.time()
+    recent = [t for t in store.get(key, []) if now - t < window]
+    store[key] = recent
+    return recent
+
+
+def check_signup_rate_limit(ip: str, email: str) -> bool:
+    """Return True if signup attempt is allowed under per-IP and per-email windows."""
+    ip_recent = _prune_attempts(_signup_ip_attempts, ip, SIGNUP_RATE_LIMIT_WINDOW)
+    email_key = email.strip().lower()
+    email_recent = _prune_attempts(_signup_email_attempts, email_key, SIGNUP_RATE_LIMIT_WINDOW)
+    return len(ip_recent) < SIGNUP_IP_RATE_LIMIT_MAX and len(email_recent) < SIGNUP_EMAIL_RATE_LIMIT_MAX
+
+
+def record_signup_attempt(ip: str, email: str) -> None:
+    """Record a signup request timestamp for IP and email rate limiters."""
+    now = time.time()
+    _signup_ip_attempts.setdefault(ip, []).append(now)
+    _signup_email_attempts.setdefault(email.strip().lower(), []).append(now)
+
+
 def reset_all_rate_limits() -> int:
-    """Clear all in-memory login rate-limit counters. Returns cleared key count."""
-    count = len(_login_attempts)
+    """Clear all in-memory login and signup rate-limit counters. Returns cleared key count."""
+    count = len(_login_attempts) + len(_signup_ip_attempts) + len(_signup_email_attempts)
     _login_attempts.clear()
+    _signup_ip_attempts.clear()
+    _signup_email_attempts.clear()
     return count
+
+
+def get_client_ip(request: Any) -> str:
+    """Return the verified client IP.
+
+    When behind Render/Vercel/Nginx with ProxyHeadersMiddleware trusting only
+    the proxy (FORWARDED_ALLOW_IPS), request.client.host is rewritten from
+    X-Forwarded-For by the ASGI proxy middleware.
+    """
+    if getattr(request, "client", None) and getattr(request.client, "host", None):
+        return str(request.client.host)
+    return "unknown"
+
+
+def verify_google_id_token(credential: str, expected_client_id: str) -> dict[str, Any]:
+    """Verify a Google Identity Services ID token against the configured OAuth Client ID."""
+    if not credential or not expected_client_id:
+        raise ValueError("Missing Google credential or client ID")
+    try:
+        idinfo = google_id_token.verify_oauth2_token(
+            credential,
+            google_requests.Request(),
+            expected_client_id,
+        )
+    except (ValueError, GoogleAuthError) as exc:
+        raise ValueError("Invalid Google credential") from exc
+
+    if idinfo.get("aud") != expected_client_id:
+        raise ValueError("Invalid Google credential audience")
+    if idinfo.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise ValueError("Invalid Google token issuer")
+    return dict(idinfo)

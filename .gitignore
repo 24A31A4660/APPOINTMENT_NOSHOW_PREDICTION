@@ -10,7 +10,8 @@ data/*.sqlite*
 *.sqlite3
 
 # Model artifacts (large; reproducible via ml.train)
-models/artifacts/*.joblib
+# care_model.joblib is small (< 1 MB) and is committed for deployment.
+# Larger artifacts (*.pkl) are excluded.
 models/artifacts/*.pkl
 
 # Python
