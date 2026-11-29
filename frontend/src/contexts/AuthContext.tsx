@@ -2,6 +2,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { BRAND } from '../config/brand';
 import { ROLE_PERMISSIONS } from '../config/permissions';
+import { buildApiUrl } from '../services/api';
 
 export interface AuthUser {
   id: number;
@@ -52,7 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (endpoint: string, payload: Record<string, unknown>, rememberMe: boolean) => {
       let res: Response;
       try {
-        res = await fetch(endpoint, {
+        res = await fetch(buildApiUrl(endpoint), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload),
@@ -104,7 +105,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (credential: string, rememberMe = false): Promise<GoogleAuthResult> => {
       let res: Response;
       try {
-        res = await fetch('/api/auth/google', {
+        res = await fetch(buildApiUrl('/api/auth/google'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ credential, remember_me: rememberMe }),

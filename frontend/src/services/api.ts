@@ -1,7 +1,34 @@
 /* API service layer — all requests go through here */
 import { BRAND } from '../config/brand';
 
-const BASE = (import.meta.env.VITE_API_BASE_URL ?? import.meta.env.VITE_API_BASE ?? '').replace(/\/+$/, '');
+export function getApiBase(overrides?: {
+  apiBaseUrl?: string;
+  apiBase?: string;
+  isProd?: boolean;
+}): string {
+  const raw =
+    overrides?.apiBaseUrl ??
+    import.meta.env.VITE_API_BASE_URL ??
+    overrides?.apiBase ??
+    import.meta.env.VITE_API_BASE ??
+    '';
+  const configured = raw.trim().replace(/\/+$/, '');
+  if (configured) return configured;
+  const isProd = overrides?.isProd ?? import.meta.env.PROD;
+  return isProd ? '/api' : '';
+}
+
+export function buildApiUrl(path: string, base: string = getApiBase()): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  if (!base) return normalizedPath;
+  if (base === '/api' || base.endsWith('/api')) {
+    if (normalizedPath === '/api') return base;
+    if (normalizedPath.startsWith('/api/')) {
+      return `${base}${normalizedPath.slice(4)}`;
+    }
+  }
+  return `${base}${normalizedPath}`;
+}
 
 const COLD_START_STATUSES = new Set([502, 503, 504]);
 const RETRY_DELAYS_MS = import.meta.env.MODE === 'test' ? [0, 0] : [2000, 4000];
@@ -78,7 +105,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetchWithColdStartRetry(`${BASE}${path}`, { ...init, headers });
+  const res = await fetchWithColdStartRetry(buildApiUrl(path), { ...init, headers });
 
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
@@ -96,7 +123,7 @@ async function requestFormData<T>(path: string, body: FormData): Promise<T> {
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetchWithColdStartRetry(`${BASE}${path}`, { method: 'POST', headers, body });
+  const res = await fetchWithColdStartRetry(buildApiUrl(path), { method: 'POST', headers, body });
 
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
@@ -114,7 +141,7 @@ async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
   const headers: Record<string, string> = { ...(init?.headers as Record<string, string> ?? {}) };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetchWithColdStartRetry(`${BASE}${path}`, { ...init, headers });
+  const res = await fetchWithColdStartRetry(buildApiUrl(path), { ...init, headers });
 
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
@@ -228,7 +255,7 @@ export interface ManagedUserRecord {
 }
 
 export async function requestSignup(payload: SignupPayload): Promise<SignupResponse> {
-  const res = await fetchWithColdStartRetry(`${BASE}/api/auth/signup`, {
+  const res = await fetchWithColdStartRetry(buildApiUrl('/api/auth/signup'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
