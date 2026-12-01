@@ -2,11 +2,14 @@
 
 > **Predict. Prevent. Optimize.**
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Vercel-000000?logo=vercel&logoColor=white)](https://appointment-noshow-prediction.vercel.app)
 [![CI](https://github.com/24A31A4660/APPOINTMENT_NOSHOW_PREDICTION/actions/workflows/ci.yml/badge.svg)](https://github.com/24A31A4660/APPOINTMENT_NOSHOW_PREDICTION/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=111)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.165-009688?logo=fastapi&logoColor=white)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+
+**Live App:** [https://appointment-noshow-prediction.vercel.app](https://appointment-noshow-prediction.vercel.app) · **API Health:** [https://appointment-noshow-prediction.vercel.app/api/health](https://appointment-noshow-prediction.vercel.app/api/health)
 
 ---
 
@@ -23,14 +26,30 @@ Missed medical appointments waste clinical capacity, delay patient care, and inf
 
 ## Screenshots
 
-### Authentication & Role-Specific Dashboards
+### Authentication, Sign Up & Role-Specific Dashboards
 
 | View | Preview | View | Preview |
 |---|---|---|---|
 | **Login (Light)** | ![Login Light](docs/screenshots/login_desktop_light.png) | **Login (Dark)** | ![Login Dark](docs/screenshots/login_desktop_dark.png) |
-| **Admin Dashboard (Dark)** | ![Admin Dashboard](docs/screenshots/dashboards/admin_dark.png) | **Clinician Dashboard** | ![Clinician Dashboard](docs/screenshots/dashboards/clinician.png) |
-| **Care Coordinator Dashboard** | ![Care Coordinator Dashboard](docs/screenshots/dashboards/care_coordinator.png) | **Front Desk Dashboard** | ![Front Desk Dashboard](docs/screenshots/dashboards/front_desk.png) |
-| **Analyst Dashboard** | ![Analyst Dashboard](docs/screenshots/dashboards/analyst.png) | **Viewer Dashboard** | ![Viewer Dashboard](docs/screenshots/dashboards/viewer.png) |
+| **Self-Signup (`/signup`)** | ![Signup Page](docs/screenshots/signup_light_desktop.png) | **User Management & Approvals** | ![User Management](docs/screenshots/feature_users.png) |
+| **Admin Dashboard (Light)** | ![Admin Dashboard Light](docs/screenshots/dashboards/admin.png) | **Admin Dashboard (Dark)** | ![Admin Dashboard Dark](docs/screenshots/dashboards/admin_dark.png) |
+| **Clinician Dashboard** | ![Clinician Dashboard](docs/screenshots/dashboards/clinician.png) | **Care Coordinator Dashboard** | ![Care Coordinator Dashboard](docs/screenshots/dashboards/care_coordinator.png) |
+| **Front Desk Dashboard** | ![Front Desk Dashboard](docs/screenshots/dashboards/front_desk.png) | **Analyst Dashboard** | ![Analyst Dashboard](docs/screenshots/dashboards/analyst.png) |
+| **Viewer Dashboard** | ![Viewer Dashboard](docs/screenshots/dashboards/viewer.png) | **Pending Signup Approvals** | ![Pending Approvals](docs/screenshots/admin_pending_requests_light_desktop.png) |
+
+<details>
+<summary>Dark & mobile responsive dashboard previews (all 24 captures in <code>docs/screenshots/dashboards/</code>)</summary>
+
+| Persona | Desktop (Dark) | Mobile (Light) | Mobile (Dark) |
+|---|---|---|---|
+| **Admin** | [admin_dark.png](docs/screenshots/dashboards/admin_dark.png) | [admin_mobile_light.png](docs/screenshots/dashboards/admin_mobile_light.png) | [admin_mobile_dark.png](docs/screenshots/dashboards/admin_mobile_dark.png) |
+| **Clinician** | [clinician_dark.png](docs/screenshots/dashboards/clinician_dark.png) | [clinician_mobile_light.png](docs/screenshots/dashboards/clinician_mobile_light.png) | [clinician_mobile_dark.png](docs/screenshots/dashboards/clinician_mobile_dark.png) |
+| **Care Coordinator** | [care_coordinator_dark.png](docs/screenshots/dashboards/care_coordinator_dark.png) | [care_coordinator_mobile_light.png](docs/screenshots/dashboards/care_coordinator_mobile_light.png) | [care_coordinator_mobile_dark.png](docs/screenshots/dashboards/care_coordinator_mobile_dark.png) |
+| **Front Desk** | [front_desk_dark.png](docs/screenshots/dashboards/front_desk_dark.png) | [front_desk_mobile_light.png](docs/screenshots/dashboards/front_desk_mobile_light.png) | [front_desk_mobile_dark.png](docs/screenshots/dashboards/front_desk_mobile_dark.png) |
+| **Analyst** | [analyst_dark.png](docs/screenshots/dashboards/analyst_dark.png) | [analyst_mobile_light.png](docs/screenshots/dashboards/analyst_mobile_light.png) | [analyst_mobile_dark.png](docs/screenshots/dashboards/analyst_mobile_dark.png) |
+| **Viewer** | [viewer_dark.png](docs/screenshots/dashboards/viewer_dark.png) | [viewer_mobile_light.png](docs/screenshots/dashboards/viewer_mobile_light.png) | [viewer_mobile_dark.png](docs/screenshots/dashboards/viewer_mobile_dark.png) |
+
+</details>
 
 ### Clinical Workflow, Explainability & Model Lab
 
@@ -133,15 +152,17 @@ flowchart LR
 
 ```text
 APPOINTMENT_NOSHOW_PREDICTION/
+├── alembic/                  # SQLAlchemy Core / Alembic PostgreSQL & SQLite schema migrations
 ├── backend/                  # FastAPI routers, RBAC permissions, auth DB, dashboard service
 ├── data/                     # data/README.md (raw CSV & local SQLite *.db gitignored)
-├── docs/                     # RBAC.md, FINAL_EVALUATION_REPORT.md, VIVA_QUESTIONS.md, screenshots/
-├── frontend/                 # React 18 + Vite + TypeScript UI, Vitest suite, tokens.css
+├── docs/                     # RBAC.md, FINAL_EVALUATION_REPORT.md, VIVA_QUESTIONS.md, screenshots/dashboards/
+├── frontend/                 # React 18 + Vite + TypeScript UI, vercel.json proxy, Vitest suite
 ├── ml/                       # Preprocessing, chronological features, 14-model training, SHAP
-├── models/artifacts/         # Generated .joblib artifacts (gitignored)
-├── reports/metrics/          # Real evaluation CSVs & JSONs (model_comparison, fairness, ablation)
-├── scripts/                  # seed_demo_users.py, start_backend.py, quickstart
-├── tests/                    # pytest suite (API, RBAC matrix, role dashboards, auth/seeding)
+├── models/artifacts/         # Committed calibrated LightGBM artifact (care_model.joblib)
+├── reports/metrics/          # Evaluation CSVs/JSONs & aggregate dataset_summary.json
+├── scripts/                  # seed_demo_users.py, bootstrap_admin.py, generate_dataset_summary.py
+├── tests/                    # pytest suite (API, RBAC, role dashboards, migrations, audit hardening)
+├── render.yaml               # Render Blueprint (API web service + PostgreSQL database)
 ├── .env.example              # Safe environment variable template (no real secrets)
 ├── LICENSE                   # MIT License
 └── README.md
@@ -259,9 +280,9 @@ npm run build
 
 Observed results:
 - **Ruff:** `0` errors across `ml/`, `backend/`, `scripts/`, `tests/`, `alembic/`
-- **Pytest:** `267 passed, 2 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally; `test_postgres_migrations_and_auth_crud` skips locally without `TEST_POSTGRES_URL` and runs in CI `postgres-tests`; `test_preprocessing.py` and the clinician SHAP test fall back to `tests/fixtures/synthetic_appointments.csv` when `data/raw/` is absent)
-- **Vitest:** `7` files, `35 passed`
-- **Production Build:** `tsc -b && vite build` passed (`0` errors)
+- **Pytest:** `281 passed, 2 skipped` (`test_predict_no_model` skips when `care_model.joblib` exists locally; `test_postgres_migrations_and_auth_crud` skips locally without `TEST_POSTGRES_URL` and runs in CI `postgres-tests`; `test_preprocessing.py` and the clinician SHAP test fall back to `tests/fixtures/synthetic_appointments.csv` when `data/raw/` is absent)
+- **Vitest:** `9` files, `41 passed`
+- **Frontend Lint & Build:** `oxlint` (`0` errors), `tsc --noEmit` (`0` errors), `tsc -b && vite build` passed (`0` errors)
 
 ---
 
@@ -281,10 +302,10 @@ Observed results:
 
 ## Live Demo & Production Deployment (Vercel + Render + PostgreSQL)
 
-> **Live Demo URLs** *(fill in after deploying your Vercel & Render services)*:
-> - **Frontend (Vercel):** `https://<your-vercel-app>.vercel.app`
-> - **Backend API (Render):** `https://<your-render-service>.onrender.com`
-> - **Health Check:** `https://<your-render-service>.onrender.com/api/health`
+> **Live Deployment URLs**:
+> - **Frontend (Vercel):** [https://appointment-noshow-prediction.vercel.app](https://appointment-noshow-prediction.vercel.app)
+> - **Backend API (Render):** [https://slotwise-api-xu5g.onrender.com](https://slotwise-api-xu5g.onrender.com)
+> - **Health Check (via Vercel `/api` proxy):** [https://appointment-noshow-prediction.vercel.app/api/health](https://appointment-noshow-prediction.vercel.app/api/health) (direct backend: [https://slotwise-api-xu5g.onrender.com/api/health](https://slotwise-api-xu5g.onrender.com/api/health))
 
 ### Production Architecture
 
@@ -292,8 +313,8 @@ Observed results:
 Browser (HTTPS)
    │
    ▼
-Vercel CDN / SPA (frontend/dist, vercel.json rewrites)
-   │  VITE_API_BASE_URL (HTTPS + Bearer JWT)
+Vercel CDN / SPA (frontend/dist, frontend/vercel.json same-origin /api/* rewrite)
+   │  /api/* -> https://slotwise-api-xu5g.onrender.com/api/$1 (HTTPS + Bearer JWT + X-Forwarded-For)
    ▼
 Render Web Service (Gunicorn + UvicornWorker, backend/main.py)
    │  SQLAlchemy Core + Alembic migrations (DATABASE_URL)
@@ -312,7 +333,7 @@ Render Managed PostgreSQL (users, audit_log, appointments, interventions)
 
 1. **Render (Backend + Postgres):** Connect GitHub repo via [`render.yaml`](render.yaml) (Blueprint). Render provisions `slotwise-db` (PostgreSQL), injects `DATABASE_URL`, generates `JWT_SECRET`, sets `PYTHON_VERSION=3.13.17`, runs `alembic upgrade head`, and starts `gunicorn`.
 2. **One-time admin bootstrap (two options):**
-   - **Option A (No Shell needed, works on free tier):** Set `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` (≥ 12 chars), and optional `ADMIN_BOOTSTRAP_EMAIL` in Render env vars before deploy. `backend/main.py` creates the first active admin automatically at startup when the database has `0` users (ignored afterwards). Remove the password env var after verifying login.
+   - **Option A (No Shell needed, works on free tier):** Set `ADMIN_BOOTSTRAP_USERNAME`, `ADMIN_BOOTSTRAP_PASSWORD` (≥ 12 chars), and optional `ADMIN_BOOTSTRAP_EMAIL` in Render env vars before deploy. When no active admin exists, `backend/main.py` creates the first active admin—or promotes an existing matching `pending`/inactive user with that username/email (skipped once an active admin exists). Remove the password env var after verifying login.
    - **Option B (Render Shell / Job):**
      ```bash
      ADMIN_BOOTSTRAP_USERNAME=admin \
@@ -320,30 +341,30 @@ Render Managed PostgreSQL (users, audit_log, appointments, interventions)
      ADMIN_BOOTSTRAP_EMAIL="admin@example.com" \
      python -m scripts.bootstrap_admin
      ```
-3. **Vercel (Frontend):** Import GitHub repo, set **Root Directory** = `frontend`, **Build Command** = `npm run build`, **Output Directory** = `dist`, and configure env vars below.
-4. **Update `CORS_ORIGINS` & `CORS_ORIGIN_REGEX`** in Render with your live Vercel URL, and update **Google Cloud Console** Authorized JavaScript origins if Google Sign-In is enabled.
+3. **Vercel (Frontend):** Import GitHub repo, set **Root Directory** = `frontend`, **Build Command** = `npm run build`, **Output Directory** = `dist`, and configure env vars below. Requests to `/api/*` are proxied same-origin by [`frontend/vercel.json`](frontend/vercel.json) to `https://slotwise-api-xu5g.onrender.com/api/$1`.
+4. **Update `CORS_ORIGINS` & `CORS_ORIGIN_REGEX`** in Render to allow your Vercel origin (`https://appointment-noshow-prediction.vercel.app`), and add it to **Google Cloud Console** Authorized JavaScript origins if Google Sign-In is enabled.
 
 ### Production Environment Variables
 
 | Variable | Where Set | Visibility | Purpose |
 |---|---|---|---|
-| `VITE_API_BASE_URL` | Vercel | Public (`VITE_`) | Hosted Render API base URL (no trailing slash) |
+| `VITE_API_BASE_URL` | Vercel | Public (`VITE_`) | Optional API origin; defaults to same-origin `/api` proxy (`frontend/vercel.json`) when unset |
 | `VITE_GOOGLE_CLIENT_ID` | Vercel | Public (`VITE_`) | Optional Google OAuth 2.0 Web Client ID |
 | `VITE_SHOW_DEMO_ACCOUNTS` | Vercel | Public (`VITE_`) | Must be `false` in production |
 | `DATABASE_URL` | Render | Secret | Managed PostgreSQL connection string |
 | `JWT_SECRET` | Render | Secret | 64-char random signing key (startup fails if missing/default in prod) |
 | `ENVIRONMENT` | Render | Config | `production` (enables strict `JWT_SECRET` validation) |
-| `CORS_ORIGINS` | Render | Config | Exact Vercel production origin (`https://...vercel.app`) |
-| `CORS_ORIGIN_REGEX` | Render | Config | Preview deployment regex (`^https://slotwise(-[a-z0-9-]+)?\.vercel\.app$`) |
-| `FORWARDED_ALLOW_IPS` | Render | Config | Trusted proxy IPs for `X-Forwarded-For` rate limiting |
+| `CORS_ORIGINS` | Render | Config | Exact Vercel production origin (`https://appointment-noshow-prediction.vercel.app`) |
+| `CORS_ORIGIN_REGEX` | Render | Config | Preview deployment regex (`^https://appointment-noshow-prediction(-[a-z0-9-]+)?\.vercel\.app$`) |
+| `FORWARDED_ALLOW_IPS` | Render | Config | Trusted proxy IPs (`*`) for `X-Forwarded-For` rate limiting |
 | `GOOGLE_CLIENT_ID` | Render | Config | Must match `VITE_GOOGLE_CLIENT_ID` if enabled |
 | `ENABLE_DEMO_QUICK_LOGIN` | Render | Config | Must be `false` in production |
 
 ### Deployment Troubleshooting
 
-- **CORS errors (`Access-Control-Allow-Origin`):** Ensure `CORS_ORIGINS` in Render matches your exact Vercel origin (no trailing `/`, `https://`), and `CORS_ORIGIN_REGEX` covers preview URLs. Never use `*` with credentials.
+- **CORS errors (`Access-Control-Allow-Origin`):** Ensure `CORS_ORIGINS` in Render matches your exact Vercel origin (`https://appointment-noshow-prediction.vercel.app`, no trailing `/`), and `CORS_ORIGIN_REGEX` covers preview URLs. Never use `*` with credentials.
 - **Cold starts (first request slow or 502/503):** Render free-tier web services sleep after 15 minutes of inactivity (~30–50s wake-up). The frontend (`frontend/src/services/api.ts` + `ColdStartBanner.tsx`) automatically retries transient `502`/`503`/`504` responses and displays a status banner.
-- **Google `origin_mismatch` / `401 invalid_client`:** Add your Vercel production URL (`https://<app>.vercel.app`) to **Authorized JavaScript origins** in Google Cloud Console. Keep `Testing` mode test users listed.
+- **Google `origin_mismatch` / `401 invalid_client`:** Add `https://appointment-noshow-prediction.vercel.app` (your Vercel production URL) to **Authorized JavaScript origins** in Google Cloud Console. Keep `Testing` mode test users listed.
 - **404 on page refresh (`/login`, `/signup`, `/dashboard`):** Verify `frontend/vercel.json` is present and Vercel Root Directory is `frontend`.
 
 ---
@@ -353,7 +374,7 @@ Render Managed PostgreSQL (users, audit_log, appointments, interventions)
 - **Large training binaries (`*.pkl`)** are excluded from Git (reproducible via `ml.train`), while the lightweight calibrated LightGBM artifact (`models/artifacts/care_model.joblib`, `0.19 MB`) is committed for inference deployment.
 - **`/uncertainty` (`Prediction Uncertainty`)** renders `NotImplemented` and awaits conformal/quantile interval wiring.
 - **Kaggle date granularity:** `AppointmentDay` lacks clock times, so operational lists show booking timestamp (`ScheduledDay`) alongside date-only slots.
-- **Prototype IAM:** Uses local SQLite, browser storage JWTs (`slotwise_token`), and an in-memory rate limiter rather than `httpOnly` cookie refresh + Redis; legacy `app.py` (Streamlit) is unauthenticated and excluded from production use.
+- **Prototype IAM:** Uses PostgreSQL (production) / SQLite (local fallback), browser storage JWTs (`slotwise_token`), and an in-memory rate limiter rather than `httpOnly` cookie refresh + Redis; legacy `app.py` (Streamlit) is unauthenticated and excluded from production use.
 
 ---
 
