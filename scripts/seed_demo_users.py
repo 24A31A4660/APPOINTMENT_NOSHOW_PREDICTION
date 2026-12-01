@@ -150,9 +150,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
+    dialect = auth_db.get_auth_dialect()
+    db_desc = f"sqlite ({auth_db.AUTH_DB_PATH.resolve()})" if dialect == "sqlite" else dialect
     print("=" * 72)
     print(f"  {settings.APP_NAME} — Demo User Seeding Summary")
-    print(f"  Database: {auth_db.AUTH_DB_PATH.resolve()}")
+    print(f"  Database: {db_desc}")
     print("=" * 72)
     for row in results:
         pw_note = (

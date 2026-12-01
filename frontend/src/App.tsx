@@ -70,6 +70,7 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<LoginRoute />} />
         <Route path="/signup" element={<SignupRoute />} />
+        <Route path="/dashboard" element={<Navigate to="/" replace />} />
         <Route
           path="/"
           element={

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
@@ -40,13 +40,13 @@ def _apt_engine() -> Engine:
 
 
 class AppointmentCreate(BaseModel):
-    patient_id: str
-    patient_name: str | None = None
+    patient_id: str = Field(..., min_length=1, max_length=100)
+    patient_name: str | None = Field(default=None, max_length=150)
     gender: str = Field(..., pattern="^[MF]$")
     age: int = Field(..., ge=0, le=115)
-    scheduled_day: str
-    appointment_day: str
-    neighbourhood: str | None = None
+    scheduled_day: str = Field(..., min_length=1, max_length=64)
+    appointment_day: str = Field(..., min_length=1, max_length=64)
+    neighbourhood: str | None = Field(default=None, max_length=120)
     scholarship: int = Field(0, ge=0, le=1)
     hipertension: int = Field(0, ge=0, le=1)
     diabetes: int = Field(0, ge=0, le=1)
@@ -55,10 +55,10 @@ class AppointmentCreate(BaseModel):
 
 
 class AppointmentUpdate(BaseModel):
-    status: str | None = None
-    prob_noshow: float | None = None
-    risk_category: str | None = None
-    intervention: str | None = None
+    status: str | None = Field(default=None, max_length=40)
+    prob_noshow: float | None = Field(default=None, ge=0.0, le=1.0)
+    risk_category: str | None = Field(default=None, max_length=40)
+    intervention: str | None = Field(default=None, max_length=1000)
 
 
 # ── Limited fields for Front Desk role ─────────────────────────────────
@@ -78,19 +78,30 @@ def _filter_for_role(row: dict, role: str) -> dict:
 @router.get("/appointments")
 def list_appointments(
     request: Request,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     risk: str | None = None,
     user: dict = Depends(require_permission(Permission.APPOINTMENTS_VIEW)),
 ) -> dict[str, Any]:
     engine = _apt_engine()
+    filters = []
+    if risk:
+        filters.append(appointments_table.c.risk_category == risk)
+
     with engine.connect() as conn:
-        stmt = select(appointments_table)
-        if risk:
-            stmt = stmt.where(appointments_table.c.risk_category == risk)
-        stmt = stmt.order_by(appointments_table.c.appointment_day).limit(limit).offset(offset)
+        stmt = (
+            select(appointments_table)
+            .where(*filters)
+            .order_by(appointments_table.c.appointment_day)
+            .limit(limit)
+            .offset(offset)
+        )
         rows = conn.execute(stmt).all()
-        total = int(conn.execute(select(func.count()).select_from(appointments_table)).scalar_one())
+        total = int(
+            conn.execute(
+                select(func.count()).select_from(appointments_table).where(*filters)
+            ).scalar_one()
+        )
         role = user.get("role", "")
         return {
             "total": total,

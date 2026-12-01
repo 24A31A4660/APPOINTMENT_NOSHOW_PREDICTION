@@ -21,9 +21,9 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://slotwise.vercel.app
+        value: https://appointment-noshow-prediction.vercel.app
       - key: CORS_ORIGIN_REGEX
-        value: ^https://slotwise(-[a-z0-9-]+)?\.vercel\.app$
+        value: ^https://appointment-noshow-prediction(-[a-z0-9-]+)?\.vercel\.app$
       - key: FORWARDED_ALLOW_IPS
         value: "*"
       - key: LOG_LEVEL

@@ -22,7 +22,7 @@ class AppointmentRisk(BaseModel):
 
 
 class InterventionPlanRequest(BaseModel):
-    appointments: list[AppointmentRisk]
+    appointments: list[AppointmentRisk] = Field(..., max_length=10_000)
     daily_capacity: int = Field(50, ge=1, le=10000)
     reminder_cost: float = Field(0.5, ge=0)
     call_cost: float = Field(10.0, ge=0)
@@ -69,10 +69,11 @@ def plan_interventions(
             capacity_used += 1
 
     high_risk = [a for a in appointments if a.prob_noshow >= 0.65]
+    planned_ids = {q["appointment_id"] for q in queue}
     expected_noshows_without = sum(a.prob_noshow for a in appointments)
     expected_noshows_with = sum(
         a.prob_noshow * (1 - req.intervention_effectiveness)
-        if a.appointment_id in {q["appointment_id"] for q in queue}
+        if a.appointment_id in planned_ids
         else a.prob_noshow
         for a in appointments
     )

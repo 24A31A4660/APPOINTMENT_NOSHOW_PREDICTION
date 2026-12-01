@@ -15,6 +15,8 @@ from backend.app.core.config import settings
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["monitoring"])
 
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
+
 
 @router.get("/monitoring/status")
 def monitoring_status(user: dict = Depends(require_permission(Permission.MONITORING_VIEW))) -> dict[str, Any]:
@@ -45,25 +47,41 @@ async def check_drift(
     user: dict = Depends(require_permission(Permission.MONITORING_VIEW)),
 ) -> dict[str, Any]:
     contents = await file.read()
+    if len(contents) > MAX_FILE_BYTES:
+        raise HTTPException(status_code=413, detail="File too large (max 10 MB)")
     try:
         df = pd.read_csv(io.BytesIO(contents))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid CSV: {e}") from e
+        raise HTTPException(status_code=400, detail="Invalid CSV file") from e
 
+    missing_pct = (
+        {c: round(float(df[c].isna().mean()) * 100, 2) for c in df.columns}
+        if len(df) > 0
+        else {c: 0.0 for c in df.columns}
+    )
     result: dict[str, Any] = {
         "rows": len(df),
         "columns": list(df.columns),
-        "missing_pct": {c: round(float(df[c].isna().mean()) * 100, 2) for c in df.columns},
+        "missing_pct": missing_pct,
     }
 
     if "Age" in df.columns:
         ref_mean = 37.09  # approximate reference from training data
-        new_mean = float(df["Age"].mean())
-        result["age_drift"] = {
-            "reference_mean": ref_mean,
-            "new_mean": round(new_mean, 2),
-            "shift": round(new_mean - ref_mean, 2),
-            "alert": abs(new_mean - ref_mean) > 5,
-        }
+        ages = pd.to_numeric(df["Age"], errors="coerce").dropna()
+        if not ages.empty:
+            new_mean = float(ages.mean())
+            result["age_drift"] = {
+                "reference_mean": ref_mean,
+                "new_mean": round(new_mean, 2),
+                "shift": round(new_mean - ref_mean, 2),
+                "alert": abs(new_mean - ref_mean) > 5,
+            }
+        else:
+            result["age_drift"] = {
+                "reference_mean": ref_mean,
+                "new_mean": None,
+                "shift": None,
+                "alert": False,
+            }
 
     return {"drift_report": result}

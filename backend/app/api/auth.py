@@ -574,22 +574,40 @@ def create_user_endpoint(
     if req.role not in valid_roles:
         raise HTTPException(status_code=400, detail=f"Invalid role. Must be one of: {sorted(valid_roles)}")
 
-    # Check duplicate
+    # Check duplicate username & optional email
     if get_user_by_username(req.username):
         raise HTTPException(status_code=409, detail="Username already exists")
 
-    new_user = db_create_user(req.username, hash_password(req.password), req.role)
+    clean_email: str | None = None
+    if req.email and req.email.strip():
+        try:
+            clean_email = validate_email(req.email)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if get_user_by_email(clean_email):
+            raise HTTPException(status_code=409, detail="Email already exists")
+
+    clean_full_name = req.full_name.strip()
+    new_user = db_create_user(
+        req.username,
+        hash_password(req.password),
+        req.role,
+        full_name=clean_full_name,
+        email=clean_email,
+    )
 
     write_audit(
         user["id"], user["username"], "user_created",
         resource=f"user:{new_user['id']}",
         detail=f"role={req.role}",
-        ip_address=request.client.host if request.client else None,
+        ip_address=get_client_ip(request),
     )
 
     return {
         "id": new_user["id"],
         "username": new_user["username"],
+        "full_name": new_user.get("full_name", ""),
+        "email": new_user.get("email"),
         "role": new_user["role"],
         "is_active": bool(new_user.get("is_active", True)),
     }
@@ -607,6 +625,14 @@ def update_user_endpoint(
         valid_roles = {r.value for r in Role}
         if req.role not in valid_roles:
             raise HTTPException(status_code=400, detail=f"Invalid role. Must be one of: {sorted(valid_roles)}")
+
+    if user_id == user["id"] and (
+        req.is_active is False or (req.role is not None and req.role != Role.ADMIN.value)
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="You cannot deactivate or demote your own administrator account.",
+        )
 
     target_user = get_user_by_id(user_id)
     if target_user is None:
@@ -633,7 +659,7 @@ def update_user_endpoint(
         user["id"], user["username"], "user_updated",
         resource=f"user:{user_id}",
         detail=", ".join(changes) if changes else "no changes",
-        ip_address=request.client.host if request.client else None,
+        ip_address=get_client_ip(request),
     )
 
     return updated
@@ -658,6 +684,6 @@ def reset_rate_limits_endpoint(
         "rate_limit_reset",
         resource=f"ip:{ip}" if ip else "all",
         detail=f"cleared={cleared}",
-        ip_address=request.client.host if request.client else None,
+        ip_address=get_client_ip(request),
     )
     return {"cleared": cleared}

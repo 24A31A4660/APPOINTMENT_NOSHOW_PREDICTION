@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from backend.app.auth.database import write_audit
 from backend.app.auth.dependencies import require_permission
 from backend.app.auth.permissions import Permission
+from backend.app.auth.security import get_client_ip
 from backend.app.core.config import settings
 from backend.app.core.model_cache import get_artifact
 
@@ -54,12 +55,12 @@ def predict_single(
         write_audit(
             user.get("id"), user.get("username"), "prediction_single",
             resource="predict",
-            ip_address=request.client.host if request.client else None,
+            ip_address=get_client_ip(request),
         )
         return result
     except Exception as e:
         logger.exception("Prediction error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
 
 @router.post("/predict/batch")
@@ -78,7 +79,7 @@ async def predict_batch(
     try:
         df = pd.read_csv(io.BytesIO(contents))
     except Exception as e:
-        raise HTTPException(status_code=400, detail=f"Invalid CSV: {e}") from e
+        raise HTTPException(status_code=400, detail="Invalid CSV file") from e
 
     if len(df) > MAX_BATCH_ROWS:
         raise HTTPException(status_code=400, detail=f"Too many rows (max {MAX_BATCH_ROWS})")
@@ -108,13 +109,13 @@ async def predict_batch(
         result_df = _batch(df_valid, artifact=art)
     except Exception as e:
         logger.exception("Batch prediction error")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Internal server error") from e
 
     write_audit(
         user.get("id"), user.get("username"), "prediction_batch",
         resource="predict",
         detail=f"rows={len(df_valid)}",
-        ip_address=request.client.host if request.client else None,
+        ip_address=get_client_ip(request),
     )
 
     output = io.StringIO()

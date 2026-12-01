@@ -17,11 +17,13 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from sqlalchemy import select
 
 from backend.app.api import appointments as apt_api
 from backend.app.auth import database as auth_db
 from backend.app.auth.permissions import Role
 from backend.app.core.config import settings
+from backend.app.core.schema import appointments_table
 from ml.explainability import explain_prediction
 from ml.feature_engineering import engineer_features
 from ml.predict import _risk_category, load_artifact
@@ -431,14 +433,17 @@ def _recommended_action(prob: float) -> str:
 
 def _load_db_appointments() -> list[dict[str, Any]]:
     try:
-        conn = apt_api.get_db()
-        try:
-            rows = conn.execute("SELECT * FROM appointments ORDER BY appointment_day DESC, id DESC").fetchall()
-            return [dict(r) for r in rows]
-        finally:
-            conn.close()
+        engine = apt_api._apt_engine()
+        with engine.connect() as conn:
+            rows = conn.execute(
+                select(appointments_table).order_by(
+                    appointments_table.c.appointment_day.desc(),
+                    appointments_table.c.id.desc(),
+                )
+            ).all()
+            return [dict(r._mapping) for r in rows]
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Could not read appointments.db: %s", exc)
+        logger.warning("Could not read appointments DB: %s", exc)
         return []
 
 

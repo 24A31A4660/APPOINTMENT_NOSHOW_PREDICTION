@@ -19,7 +19,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from backend.app.auth.database import get_user_by_id, write_audit
 from backend.app.auth.permissions import Permission, has_permission
-from backend.app.auth.security import decode_access_token
+from backend.app.auth.security import decode_access_token, get_client_ip
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +46,14 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    user_id = int(payload["sub"])
+    try:
+        user_id = int(payload["sub"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired token",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
     user = get_user_by_id(user_id)
 
     user_status = user.get("status", "active") if user else None
@@ -79,7 +86,7 @@ def require_permission(perm: Permission) -> Callable:
                 resource=f"{request.method} {request.url.path}",
                 outcome="denied",
                 detail=f"Missing permission: {perm.value}",
-                ip_address=request.client.host if request.client else None,
+                ip_address=get_client_ip(request),
             )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

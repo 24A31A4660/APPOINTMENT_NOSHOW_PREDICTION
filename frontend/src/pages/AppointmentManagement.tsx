@@ -25,14 +25,29 @@ export default function AppointmentManagement() {
     queryFn: () => fetchAppointments(20, page * 20),
   });
 
+  const [formError, setFormError] = useState('');
+
   const createMut = useMutation({
     mutationFn: (d: Record<string, unknown>) => createAppointment(d),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); setShowForm(false); },
+    onSuccess: () => {
+      setFormError('');
+      qc.invalidateQueries({ queryKey: ['appointments'] });
+      setShowForm(false);
+    },
+    onError: (err: Error) => {
+      setFormError(err.message);
+    },
   });
 
   const deleteMut = useMutation({
     mutationFn: (id: number) => deleteAppointment(id),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['appointments'] }); },
+    onSuccess: () => {
+      setFormError('');
+      qc.invalidateQueries({ queryKey: ['appointments'] });
+    },
+    onError: (err: Error) => {
+      setFormError(err.message);
+    },
   });
 
   const apts = (data as any)?.appointments ?? [];
@@ -81,12 +96,31 @@ export default function AppointmentManagement() {
               </select>
             </div>
           </div>
+          {formError && (
+            <div role="alert" style={{ marginTop: 10, padding: '8px 10px', borderRadius: 8, background: 'rgba(220,38,38,0.08)', color: '#DC2626', fontSize: '0.78rem' }}>
+              {formError}
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-            <button onClick={() => createMut.mutate({ ...form, age: parseInt(form.age) })} disabled={createMut.isPending}
+            <button
+              onClick={() => {
+                setFormError('');
+                const parsedAge = Number.parseInt(form.age, 10);
+                if (!form.patient_id.trim() || !form.scheduled_day || !form.appointment_day) {
+                  setFormError('Patient ID, Scheduled Day, and Appointment Day are required.');
+                  return;
+                }
+                if (!Number.isFinite(parsedAge) || parsedAge < 0 || parsedAge > 115) {
+                  setFormError('Age must be a whole number between 0 and 115.');
+                  return;
+                }
+                createMut.mutate({ ...form, patient_id: form.patient_id.trim(), age: parsedAge });
+              }}
+              disabled={createMut.isPending}
               style={{ padding: '7px 18px', borderRadius: 8, background: '#19B947', color: 'white', border: 'none', fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer' }}>
               {createMut.isPending ? 'Saving…' : 'Save'}
             </button>
-            <button onClick={() => setShowForm(false)} style={{ padding: '7px 14px', borderRadius: 8, background: 'transparent', border: '1px solid rgba(37,152,208,0.2)', color: '#6B7772', fontSize: '0.78rem', cursor: 'pointer' }}>Cancel</button>
+            <button onClick={() => { setFormError(''); setShowForm(false); }} style={{ padding: '7px 14px', borderRadius: 8, background: 'transparent', border: '1px solid rgba(37,152,208,0.2)', color: '#6B7772', fontSize: '0.78rem', cursor: 'pointer' }}>Cancel</button>
           </div>
         </Card>
       )}
