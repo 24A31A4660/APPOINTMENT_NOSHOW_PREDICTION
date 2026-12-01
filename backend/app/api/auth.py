@@ -131,7 +131,11 @@ class UserUpdateRequest(BaseModel):
 
 def _enforce_login_rate_limit(username: str, client_ip: str) -> None:
     if not check_rate_limit(client_ip):
-        logger.warning("Login rate-limited for username=%r client_ip=%s", username, client_ip)
+        logger.warning(
+            "Auth rejected: reason=rate_limited username=%r client_ip=%s",
+            username,
+            client_ip,
+        )
         write_audit(None, username, "login_rate_limited", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -145,28 +149,57 @@ def _issue_login_response(
 ) -> dict[str, Any]:
     user_status = user.get("status", "active" if user.get("is_active") else "suspended")
     if user_status == "pending":
-        logger.info("Login blocked (pending approval) username=%r", user["username"])
+        logger.warning(
+            "Auth rejected: reason=pending_user action=%s username=%r user_id=%s status=%s client_ip=%s",
+            action,
+            user["username"],
+            user["id"],
+            user_status,
+            client_ip,
+        )
         write_audit(user["id"], user["username"], "login_blocked_pending", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your account is awaiting admin approval.",
         )
     if user_status == "rejected":
-        logger.info("Login blocked (rejected) username=%r", user["username"])
+        logger.warning(
+            "Auth rejected: reason=rejected_user action=%s username=%r user_id=%s status=%s client_ip=%s",
+            action,
+            user["username"],
+            user["id"],
+            user_status,
+            client_ip,
+        )
         write_audit(user["id"], user["username"], "login_blocked_rejected", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your registration request was not approved.",
         )
     if user_status == "suspended" or not user.get("is_active"):
-        logger.warning("Login denied: account suspended/deactivated username=%r", user["username"])
+        logger.warning(
+            "Auth rejected: reason=inactive_user action=%s username=%r user_id=%s status=%s is_active=%s client_ip=%s",
+            action,
+            user["username"],
+            user["id"],
+            user_status,
+            user.get("is_active"),
+            client_ip,
+        )
         write_audit(user["id"], user["username"], "login_inactive", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
     if not user.get("role"):
-        logger.warning("Login blocked (no assigned role) username=%r", user["username"])
+        logger.warning(
+            "Auth rejected: reason=pending_user_no_role action=%s username=%r user_id=%s status=%s client_ip=%s",
+            action,
+            user["username"],
+            user["id"],
+            user_status,
+            client_ip,
+        )
         write_audit(user["id"], user["username"], "login_blocked_pending", outcome="denied", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -207,19 +240,25 @@ def login(req: LoginRequest, request: Request) -> dict[str, Any]:
 
     if user is None:
         logger.warning(
-            "Login failed: username=%r not found in auth DB (%s)",
+            "Login rejected: reason=user_not_found username=%r db_dialect=%s client_ip=%s",
             req.username,
-            auth_db.AUTH_DB_PATH.resolve(),
+            auth_db.get_auth_dialect(),
+            client_ip,
         )
-        write_audit(None, req.username, "login_failed", outcome="failure", detail="unknown_user", ip_address=client_ip)
+        write_audit(None, req.username, "login_failed", outcome="failure", detail="user_not_found", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
         )
 
     if not verify_password(req.password, user["password_hash"]):
-        logger.warning("Login failed: password mismatch for username=%r client_ip=%s", req.username, client_ip)
-        write_audit(user["id"], req.username, "login_failed", outcome="failure", detail="bad_password", ip_address=client_ip)
+        logger.warning(
+            "Login rejected: reason=wrong_password username=%r user_id=%s client_ip=%s",
+            req.username,
+            user["id"],
+            client_ip,
+        )
+        write_audit(user["id"], req.username, "login_failed", outcome="failure", detail="wrong_password", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -231,31 +270,57 @@ def login(req: LoginRequest, request: Request) -> dict[str, Any]:
 @router.post("/auth/demo-login")
 def demo_login(req: DemoLoginRequest, request: Request) -> dict[str, Any]:
     """Direct one-click login for seeded demo roles when ENABLE_DEMO_QUICK_LOGIN=true."""
+    client_ip = get_client_ip(request)
     if (get_clean_env("ENABLE_DEMO_QUICK_LOGIN", "false") or "false").lower() != "true":
+        logger.warning(
+            "Demo login rejected: reason=demo_login_disabled username=%r client_ip=%s",
+            req.username,
+            client_ip,
+        )
+        write_audit(
+            None,
+            req.username,
+            "demo_login_failed",
+            outcome="denied",
+            detail="demo_login_disabled",
+            ip_address=client_ip,
+        )
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Demo quick login is disabled",
         )
 
-    client_ip = get_client_ip(request)
     _enforce_login_rate_limit(req.username, client_ip)
 
     env_var = DEMO_PASSWORD_ENV_BY_USERNAME.get(req.username)
     user = get_user_by_username(req.username) if env_var else None
     configured_pw = get_clean_env(env_var) if env_var else None
 
-    if user is None or not configured_pw or not verify_password(configured_pw, user["password_hash"]):
+    if not env_var:
+        reason = "unknown_demo_username"
+    elif user is None:
+        reason = "user_not_found"
+    elif not configured_pw:
+        reason = f"demo_password_env_unset:{env_var}"
+    elif not verify_password(configured_pw, user["password_hash"]):
+        reason = "wrong_password"
+    else:
+        reason = ""
+
+    if reason:
         logger.warning(
-            "Demo quick-login rejected for username=%r (env=%s, db=%s)",
+            "Demo login rejected: reason=%s username=%r db_dialect=%s client_ip=%s",
+            reason,
             req.username,
-            env_var,
-            auth_db.AUTH_DB_PATH.resolve(),
+            auth_db.get_auth_dialect(),
+            client_ip,
         )
         write_audit(
             user["id"] if user else None,
             req.username,
             "demo_login_failed",
             outcome="failure",
+            detail=reason[:120],
             ip_address=client_ip,
         )
         raise HTTPException(
@@ -385,6 +450,11 @@ def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
 
     expected_client_id = (get_clean_env("GOOGLE_CLIENT_ID", "") or "").strip()
     if not expected_client_id:
+        logger.warning(
+            "Google sign-in rejected: reason=google_client_id_not_configured client_ip=%s",
+            client_ip,
+        )
+        write_audit(None, None, "google_login_failed", outcome="denied", detail="google_client_id_not_configured", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Google sign-in is not configured on the server.",
@@ -393,8 +463,13 @@ def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
     try:
         idinfo = verify_google_id_token(req.credential, expected_client_id)
     except ValueError as exc:
-        logger.warning("Google ID token verification failed from ip=%s", client_ip)
-        write_audit(None, None, "google_login_failed", outcome="failure", detail="invalid_id_token", ip_address=client_ip)
+        reason = getattr(exc, "reason", "invalid_id_token")
+        logger.warning(
+            "Google sign-in rejected: reason=%s client_ip=%s",
+            reason,
+            client_ip,
+        )
+        write_audit(None, None, "google_login_failed", outcome="failure", detail=reason[:120], ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid Google credential",
@@ -402,7 +477,11 @@ def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
 
     raw_email = str(idinfo.get("email") or "").strip().lower()
     if idinfo.get("email_verified") is not True or not raw_email:
-        write_audit(None, None, "google_login_failed", outcome="denied", detail="unverified_email", ip_address=client_ip)
+        logger.warning(
+            "Google sign-in rejected: reason=google_email_unverified client_ip=%s",
+            client_ip,
+        )
+        write_audit(None, None, "google_login_failed", outcome="denied", detail="google_email_unverified", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Google email address must be verified.",
@@ -417,8 +496,13 @@ def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
             action="google_login_success",
         )
 
+    email_domain = raw_email.split("@", 1)[1] if "@" in raw_email else ""
     if not check_signup_rate_limit(client_ip, raw_email):
-        logger.warning("Google signup rate-limited ip=%s", client_ip)
+        logger.warning(
+            "Google sign-in rejected: reason=email_not_registered_signup_rate_limited email_domain=%s client_ip=%s",
+            email_domain,
+            client_ip,
+        )
         write_audit(None, None, "signup_rate_limited", outcome="denied", detail="source=google", ip_address=client_ip)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -434,6 +518,13 @@ def google_auth(req: GoogleAuthRequest, request: Request) -> Any:
         full_name=display_name,
         password_hash=hash_password(secrets.token_urlsafe(32)),
         requested_role=Role.VIEWER.value,
+    )
+    logger.warning(
+        "Google sign-in rejected: reason=email_not_registered email_domain=%s created_pending_user=%r user_id=%s client_ip=%s",
+        email_domain,
+        derived_username,
+        created["id"],
+        client_ip,
     )
     write_audit(
         created["id"],

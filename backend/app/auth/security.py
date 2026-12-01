@@ -208,21 +208,73 @@ def get_client_ip(request: Any) -> str:
     return "unknown"
 
 
+class GoogleTokenVerificationError(ValueError):
+    """Raised when Google ID token verification fails, carrying a safe server log reason."""
+
+    def __init__(self, reason: str, detail: str = "Invalid Google credential") -> None:
+        super().__init__(detail)
+        self.reason = reason
+
+
+def _summarize_client_id(value: str | None) -> str:
+    """Return a short non-secret prefix/suffix hint for diagnosing OAuth client ID mismatches."""
+    if not value:
+        return "none"
+    cleaned = str(value).strip()
+    if len(cleaned) <= 16:
+        return cleaned
+    return f"{cleaned[:12]}...{cleaned[-8:]}"
+
+
+def _classify_google_error(exc: Exception, credential: str, expected_client_id: str) -> str:
+    msg = str(exc).lower()
+    if isinstance(exc, jwt.InvalidAudienceError) or "wrong audience" in msg or "audience" in msg:
+        token_aud: str | None = None
+        try:
+            unverified = jwt.decode(credential, options={"verify_signature": False})
+            aud_val = unverified.get("aud")
+            token_aud = str(aud_val) if aud_val is not None else None
+        except Exception:  # noqa: BLE001
+            token_aud = None
+        return (
+            "google_audience_mismatch "
+            f"(expected_aud={_summarize_client_id(expected_client_id)}, "
+            f"token_aud={_summarize_client_id(token_aud)})"
+        )
+    if isinstance(exc, jwt.ExpiredSignatureError) or "expired" in msg or "too late" in msg:
+        return "google_token_expired"
+    if "issuer" in msg or "iss" in msg:
+        return "google_issuer_mismatch"
+    return f"google_token_invalid ({type(exc).__name__})"
+
+
 def verify_google_id_token(credential: str, expected_client_id: str) -> dict[str, Any]:
     """Verify a Google Identity Services ID token against the configured OAuth Client ID."""
     if not credential or not expected_client_id:
-        raise ValueError("Missing Google credential or client ID")
+        raise GoogleTokenVerificationError(
+            "missing_credential_or_client_id",
+            "Missing Google credential or client ID",
+        )
     try:
         idinfo = google_id_token.verify_oauth2_token(
             credential,
             google_requests.Request(),
             expected_client_id,
         )
-    except (ValueError, GoogleAuthError) as exc:
-        raise ValueError("Invalid Google credential") from exc
+    except (ValueError, GoogleAuthError, jwt.PyJWTError) as exc:
+        reason = _classify_google_error(exc, credential, expected_client_id)
+        raise GoogleTokenVerificationError(reason) from exc
 
     if idinfo.get("aud") != expected_client_id:
-        raise ValueError("Invalid Google credential audience")
+        raise GoogleTokenVerificationError(
+            "google_audience_mismatch "
+            f"(expected_aud={_summarize_client_id(expected_client_id)}, "
+            f"token_aud={_summarize_client_id(str(idinfo.get('aud') or ''))})",
+            "Invalid Google credential audience",
+        )
     if idinfo.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
-        raise ValueError("Invalid Google token issuer")
+        raise GoogleTokenVerificationError(
+            "google_issuer_mismatch",
+            "Invalid Google token issuer",
+        )
     return dict(idinfo)

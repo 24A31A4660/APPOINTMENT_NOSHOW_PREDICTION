@@ -43,32 +43,46 @@ logger = logging.getLogger(__name__)
 
 def _maybe_bootstrap_admin() -> None:
     """
-    If ADMIN_BOOTSTRAP_USERNAME is set AND the users table is empty,
-    create the first admin account automatically.
+    If no active admin exists in the auth DB, create or promote an admin using:
+      ADMIN_BOOTSTRAP_USERNAME  – login username (required when creating new admin)
+      ADMIN_BOOTSTRAP_PASSWORD  – must pass strength checks (never logged)
+      ADMIN_BOOTSTRAP_EMAIL     – (optional) matches/promotes existing user by email
 
-    This lets Render free-plan users (who may have no Shell access) bootstrap
-    the first admin by setting three env vars in the Render dashboard:
-      ADMIN_BOOTSTRAP_USERNAME  – login username
-      ADMIN_BOOTSTRAP_PASSWORD  – must pass strength checks
-      ADMIN_BOOTSTRAP_EMAIL     – (optional) contact email
-
-    After the first admin is created the env vars can be cleared (or left
-    in place — they are safely ignored once a user exists).
+    Safely skipped whenever at least one active admin already exists.
     """
+    active_admins = auth_db.count_active_admins()
+    if active_admins > 0:
+        logger.info("Admin bootstrap skipped: active admin already exists (active_admins=%d).", active_admins)
+        return
     username = os.getenv("ADMIN_BOOTSTRAP_USERNAME", "").strip()
-    if not username:
-        return  # feature disabled
-    if auth_db.count_users() > 0:
-        logger.info("Bootstrap skipped: users table is not empty.")
+    email = os.getenv("ADMIN_BOOTSTRAP_EMAIL", "").strip()
+    if not username and not email:
+        logger.info(
+            "Admin bootstrap skipped: ADMIN_BOOTSTRAP_USERNAME and ADMIN_BOOTSTRAP_EMAIL are not set."
+        )
         return
     try:
         from scripts.bootstrap_admin import main as _bootstrap  # noqa: PLC0415
-        _bootstrap()
-        logger.info("Admin bootstrap completed via startup env vars.")
+        rc = _bootstrap()
+        after_active_admins = auth_db.count_active_admins()
+        after_total = auth_db.count_users()
+        if rc == 0:
+            logger.info(
+                "Admin bootstrap completed via startup env vars (active_admins=%d, user_count=%d).",
+                after_active_admins,
+                after_total,
+            )
+        else:
+            logger.error(
+                "Admin bootstrap failed (exit_code=%s, active_admins=%d, user_count=%d) — check ADMIN_BOOTSTRAP_* env vars.",
+                rc,
+                after_active_admins,
+                after_total,
+            )
     except SystemExit as exc:
         logger.error("Admin bootstrap exited with code %s — check env vars.", exc.code)
     except Exception as exc:  # noqa: BLE001
-        logger.error("Admin bootstrap failed: %s", exc)
+        logger.error("Admin bootstrap failed: %s", type(exc).__name__)
 
 
 @asynccontextmanager
@@ -77,10 +91,19 @@ async def lifespan(app: FastAPI):
     logger.info("Starting %s API (env=%s)", settings.APP_NAME, settings.ENVIRONMENT)
     auth_db.init_auth_tables()
     _maybe_bootstrap_admin()
-    if auth_db.count_users() == 0:
+    summary = auth_db.get_user_counts_summary()
+    logger.info(
+        "Auth DB ready (dialect=%s, user_count=%d, active_admins=%d, by_role=%s, by_status=%s)",
+        auth_db.get_auth_dialect(),
+        summary["total"],
+        summary["active_admins"],
+        summary["by_role"],
+        summary["by_status"],
+    )
+    if summary["total"] == 0:
         logger.warning(
             "Auth DB (%s) has 0 users! Run: python -m scripts.bootstrap_admin",
-            auth_db.AUTH_DB_PATH.resolve(),
+            auth_db.get_auth_dialect(),
         )
     warm_model_cache()
     yield

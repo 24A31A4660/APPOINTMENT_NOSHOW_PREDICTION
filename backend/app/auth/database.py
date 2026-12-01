@@ -42,6 +42,11 @@ def _auth_engine() -> Engine:
     return get_engine(AUTH_DB_PATH)
 
 
+def get_auth_dialect() -> str:
+    """Return the active auth database dialect name ('postgresql' or 'sqlite')."""
+    return _auth_engine().dialect.name
+
+
 def verify_auth_schema(db_path: Path | None = None) -> None:
     """Fail loudly if the auth DB file (when SQLite) or required tables are missing."""
     if not get_clean_env("DATABASE_URL"):
@@ -339,6 +344,81 @@ def count_users() -> int:
     engine = _auth_engine()
     with engine.connect() as conn:
         return int(conn.execute(select(func.count()).select_from(users_table)).scalar_one())
+
+
+def _active_admin_clause():
+    return and_(
+        users_table.c.role == "admin",
+        users_table.c.status == "active",
+        users_table.c.is_active == 1,
+    )
+
+
+def count_active_admins() -> int:
+    """Return the count of active admin accounts."""
+    engine = _auth_engine()
+    with engine.connect() as conn:
+        return int(
+            conn.execute(
+                select(func.count()).select_from(users_table).where(_active_admin_clause())
+            ).scalar_one()
+        )
+
+
+def get_user_counts_summary() -> dict[str, Any]:
+    """Return aggregate user counts by role and status (counts only, no PII/secrets)."""
+    engine = _auth_engine()
+    with engine.connect() as conn:
+        total = int(conn.execute(select(func.count()).select_from(users_table)).scalar_one())
+        active_admins = int(
+            conn.execute(
+                select(func.count()).select_from(users_table).where(_active_admin_clause())
+            ).scalar_one()
+        )
+        role_rows = conn.execute(
+            select(users_table.c.role, func.count()).group_by(users_table.c.role)
+        ).all()
+        status_rows = conn.execute(
+            select(users_table.c.status, func.count()).group_by(users_table.c.status)
+        ).all()
+    return {
+        "total": total,
+        "active_admins": active_admins,
+        "by_role": {(r or "<unassigned>"): int(c) for r, c in role_rows},
+        "by_status": {(s or "<unknown>"): int(c) for s, c in status_rows},
+    }
+
+
+def promote_to_active_admin(
+    user_id: int,
+    password_hash: str,
+    *,
+    full_name: str | None = None,
+    email: str | None = None,
+) -> dict | None:
+    """Promote an existing user row to an active admin and update its password hash."""
+    engine = _auth_engine()
+    now = utc_now_str()
+    values: dict[str, Any] = {
+        "role": "admin",
+        "status": "active",
+        "is_active": 1,
+        "rejection_reason": None,
+        "password_hash": password_hash,
+        "updated_at": now,
+    }
+    if full_name and full_name.strip():
+        values["full_name"] = full_name.strip()
+    if email and email.strip():
+        values["email"] = email.strip().lower()
+    with engine.begin() as conn:
+        res = conn.execute(
+            users_table.update().where(users_table.c.id == user_id).values(**values)
+        )
+        if res.rowcount == 0:
+            return None
+        row = conn.execute(select(*_PUBLIC_COLS).where(users_table.c.id == user_id)).first()
+        return _row_to_dict(row)
 
 
 def update_user_password(user_id: int, password_hash: str) -> dict | None:
