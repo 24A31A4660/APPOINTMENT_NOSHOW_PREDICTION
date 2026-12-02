@@ -155,7 +155,7 @@ APPOINTMENT_NOSHOW_PREDICTION/
 ├── alembic/                  # SQLAlchemy Core / Alembic PostgreSQL & SQLite schema migrations
 ├── backend/                  # FastAPI routers, RBAC permissions, auth DB, dashboard service
 ├── data/                     # data/README.md (raw CSV & local SQLite *.db gitignored)
-├── docs/                     # RBAC.md, FINAL_EVALUATION_REPORT.md, VIVA_QUESTIONS.md, screenshots/dashboards/
+├── docs/                     # RBAC.md, FINAL_EVALUATION_REPORT.md, FEATURE_DICTIONARY.md, VIVA_QUESTIONS.md, screenshots/dashboards/
 ├── frontend/                 # React 18 + Vite + TypeScript UI, vercel.json proxy, Vitest suite
 ├── ml/                       # Preprocessing, chronological features, 14-model training, SHAP
 ├── models/artifacts/         # Committed calibrated LightGBM artifact (care_model.joblib)
@@ -187,7 +187,7 @@ APPOINTMENT_NOSHOW_PREDICTION/
 - **Pending Login Gate:** Pending accounts receive HTTP `403` (`"Your account is awaiting admin approval."`), rejected accounts receive `"Your registration request was not approved."`, and suspended accounts are blocked from both login and bearer-token API access.
 - **Admin Approval Queue (`/users` Pending Requests tab):** Protected by `Permission.USERS_APPROVE` (`users:approve`, Admin only) across `/api/admin/signups`, `/approve` (with optional role override across all 6 roles), `/reject` (optional reason), and `/api/admin/users/{id}/suspend|reactivate`. All lifecycle actions (`signup_requested`, `signup_duplicate_ignored`, `signup_approved`, `signup_rejected`, `user_suspended`, `user_reactivated`, `login_blocked_pending`) are written to `audit_log` without passwords or tokens.
 
-Full role-permission and sidebar mapping: [docs/RBAC.md](docs/RBAC.md). Deep Q&A: [docs/VIVA_QUESTIONS.md](docs/VIVA_QUESTIONS.md).
+Full role-permission and sidebar mapping: [docs/RBAC.md](docs/RBAC.md). Feature definitions: [docs/FEATURE_DICTIONARY.md](docs/FEATURE_DICTIONARY.md). Deep Q&A: [docs/VIVA_QUESTIONS.md](docs/VIVA_QUESTIONS.md).
 
 ---
 

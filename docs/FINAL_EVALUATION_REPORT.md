@@ -260,17 +260,24 @@ Assuming a hospital with 500 appointments/day, 20% no-show rate (100/day):
 | File | Description |
 |------|-------------|
 | `ml/` | Complete ML pipeline (5 modules) |
-| `backend/` | FastAPI application (11 routers) |
-| `frontend/` | React 18 app (18 pages, production-built) |
-| `tests/` | 54-test pytest suite |
-| `models/artifacts/` | Trained model artifacts |
+| `backend/` | FastAPI application (14 routers + auth/dashboard services) |
+| `frontend/` | React 18 app (TypeScript + Vite, production-built) |
+| `tests/` | Complete pytest suite (`tests/`) |
+| `models/artifacts/` | Trained model artifacts (`care_model.joblib`) |
 | `reports/metrics/` | All training reports (JSON + CSV) |
-| `README.md` | Professional project documentation |
-| `DEVELOPMENT_PLAN.md` | Checklist with completed/pending items |
-| `FEATURE_DICTIONARY.md` | 25+ features documented |
-| `VIVA_QUESTIONS.md` | 55 Q&A for evaluation |
-| `FINAL_EVALUATION_REPORT.md` | This report |
+| `README.md` | Project documentation & live deployment guide |
+| `docs/FEATURE_DICTIONARY.md` | 25+ features documented |
+| `docs/VIVA_QUESTIONS.md` | 70 Q&A for evaluation |
+| `docs/FINAL_EVALUATION_REPORT.md` | This report |
 | `.github/workflows/ci.yml` | GitHub Actions CI |
+
+---
+
+## 15. Production Deployment Architecture
+
+- **Frontend (Vercel):** React 18 / Vite SPA served from `frontend/dist` with [`frontend/vercel.json`](../frontend/vercel.json) `/api/*` rewrites to the hosted API. Includes automatic cold-start retry (`frontend/src/services/api.ts`) and status banner (`ColdStartBanner.tsx`).
+- **Backend (Render, not Vercel Functions):** Installed API (`230.88 MB`) + ML runtime (`574.10 MB`) dependencies total `~805 MB` uncompressed, exceeding Vercel's `500 MB` Python Serverless Function limit. Deployed via [`render.yaml`](../render.yaml) with `gunicorn` + `UvicornWorker` and committed `0.19 MB` `care_model.joblib` (starts without the `10.24 MB` raw Kaggle CSV).
+- **Database (PostgreSQL in production, SQLite locally):** Render's free web tier has an ephemeral filesystem, so SQLite is replaced by Managed PostgreSQL (`DATABASE_URL`) via SQLAlchemy Core (`backend/app/core/db.py`, `backend/app/core/schema.py`) and idempotent Alembic migrations (`alembic/`).
 
 ---
 
